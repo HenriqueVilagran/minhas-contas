@@ -223,6 +223,19 @@ dialog input[type=date],dialog input[type=number]{background:var(--surface);bord
   .two{grid-template-columns:1fr}
 }
 #fab{display:none}
+.attbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.attbar .btn{box-shadow:none}
+.attbar .btn.rec{background:var(--neg);border-color:var(--neg);color:#fff}
+.attlist{display:flex;gap:8px;flex-wrap:wrap}
+.attlist:empty{display:none}
+.attchip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:10px;padding:4px 6px 4px 4px;font-size:12.5px;background:var(--surface-2)}
+.attchip img{width:40px;height:40px;object-fit:cover;border-radius:7px}
+.attchip button{border:0;background:none;color:var(--text-3);cursor:pointer;font-size:15px;padding:0 4px}
+#attmsg{font-size:12.5px}
+.attview{display:grid;gap:12px;margin:10px 0}
+.attview img{max-width:100%;max-height:60vh;border-radius:10px;border:1px solid var(--border)}
+.attview audio{width:100%}
+.attic{font-weight:500;color:var(--accent);margin-left:6px;font-size:12.5px}
 .syncdot{display:inline-flex;align-items:center;gap:6px;background:none;border:1px solid var(--border);border-radius:999px;padding:4px 10px;font-size:12px;color:var(--text-2);cursor:pointer}
 .syncdot i{width:8px;height:8px;border-radius:50%;background:var(--text-3)}
 .syncdot.ok i{background:#2fbf55}.syncdot.busy i{background:var(--accent);animation:pulse 1s infinite}.syncdot.err i{background:var(--neg)}.syncdot.offline i{background:#d9a400}
@@ -595,6 +608,113 @@ function parseSantanderCard(lines, all){
   st.summary = `fatura com vencimento ${due[1]}/${due[2]}/${due[3]}`;
   return [st];
 }
+// ---------- leitura de comprovante (texto do PDF ou da foto) e de frase falada ----------
+const NUM_PAL = { zero:0, um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, sete:7, oito:8, nove:9, dez:10, onze:11, doze:12, treze:13, quatorze:14, catorze:14, quinze:15, dezesseis:16, dezessete:17, dezoito:18, dezenove:19,
+  vinte:20, trinta:30, quarenta:40, cinquenta:50, sessenta:60, setenta:70, oitenta:80, noventa:90, cem:100, cento:100, duzentos:200, duzentas:200, trezentos:300, quatrocentos:400, quinhentos:500, seiscentos:600, setecentos:700, oitocentos:800, novecentos:900 };
+// "cento e cinquenta e dois" -> 152 ; "dois mil e trezentos" -> 2300
+function wordsToNumber(words){
+  let total = 0, cur = 0, any = false;
+  for (const w of words){
+    if (w === 'e') continue;
+    if (w === 'mil'){ total += (cur || 1) * 1000; cur = 0; any = true; continue; }
+    if (w in NUM_PAL){ cur += NUM_PAL[w]; any = true; continue; }
+    return null;
+  }
+  return any ? total + cur : null;
+}
+const MESN = { jan:1, fev:2, mar:3, abr:4, mai:5, jun:6, jul:7, ago:8, set:9, out:10, nov:11, dez:12 };
+function isoDate(d, m, y, ref){
+  y = +y; if (y < 100) y += 2000;
+  if (!(d >= 1 && d <= 31 && m >= 1 && m <= 12 && y >= 2000)) return null;
+  const s = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  return s <= ref.slice(0, 4) * 1 + 1 + '-12-31' ? s : null;
+}
+function parseReceipt(text, ref){
+  const lines = text.split(/\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const P = lines.map(l => plain(l));
+  const money = s => { const m = s.match(/(?:R\$\s*)?(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})(?!\d)/g); return m ? m.map(x => num(x.replace(/R\$\s*/, ''))) : []; };
+  const out = {};
+  // valor: linha com palavra-chave (ou a linha seguinte), evitando troco/desconto/impostos/saldo
+  const GOOD = /^(VALOR ?(PAGO|TOTAL|DA (TRANSFERENCIA|COMPRA|OPERACAO)|DO PAGAMENTO|COBRADO|A PAGAR)?|TOTAL( A PAGAR| GERAL)?|VALORTOTAL|VALORPAGO|VL ?TOTAL|VALOR R)\b/;
+  const BAD = /TROCO|DESCONTO|TRIBUT|IMPOSTO|SALDO|LIMITE|PARCELA|ACRESCIMO|JUROS|TARIFA|ORIGINAL/;
+  for (let i = 0; i < P.length && out.value == null; i++){
+    if (!GOOD.test(P[i]) || BAD.test(P[i])) continue;
+    const v = money(lines[i]).concat(i + 1 < lines.length && !money(lines[i]).length ? money(lines[i + 1]) : []);
+    if (v.length) out.value = v[0];
+  }
+  if (out.value == null){ const all = lines.flatMap(money).filter(v => v > 0); if (all.length) out.value = Math.max(...all); }
+  // parcelado (comprovante de maquininha)
+  const qp = P.map(l => /(?:QTDE?\.? ?PARCELAS|PARCELAS|QTD PARC)\D{0,3}(\d{1,2})\b/.exec(l)).find(Boolean);
+  const vp = lines.map((l, i) => /1A ?PARCELA|PRIMEIRA PARCELA|VALOR ?DA ?PARCELA|VALOR1APARCELA/.test(P[i]) ? money(l)[0] : null).find(v => v);
+  if (qp && +qp[1] > 1){ out.parcelas = +qp[1]; if (vp) out.parcela = vp; }
+  // data: a primeira data válida
+  for (const l of lines){
+    let m = /\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/.exec(l);
+    let d = m && isoDate(+m[1], +m[2], m[3], ref);
+    if (!d){ m = /\b(\d{1,2}) (?:de )?([a-zç]{3})[a-zç]* (?:de )?(\d{4})\b/i.exec(l); if (m && MESN[plain(m[2]).toLowerCase().slice(0, 3)]) d = isoDate(+m[1], MESN[plain(m[2]).toLowerCase().slice(0, 3)], m[3], ref); }
+    if (d){ out.date = d; break; }
+  }
+  // favorecido: depois de "Para", "Recebedor", "Favorecido", "Beneficiário", "Destino", "Nome"
+  const KEYS = /^(PARA|RECEBEDOR|FAVORECIDO|BENEFICIARIO|DESTINO|DESTINATARIO|NOME DO RECEBEDOR|NOME DO FAVORECIDO|PAGO PARA|QUEM RECEBEU)\b:?/;
+  const KO = /^\s*(para|recebedor|favorecido|benefici[aá]rio|destino|destinat[aá]rio|nome do recebedor|nome do favorecido|pago para|quem recebeu)\s*:?\s*/i;
+  const okName = c => c && c.length <= 60 && /[A-Za-zÀ-ú]{3}/.test(c) && c.split(' ').length <= 8 && !/^(NOME|CPF|CNPJ|INSTITUI|DADOS|AGENCIA|CONTA|CHAVE)/.test(plain(c)) && !/\b(a|o|e|que|este|deste|neste)\b.*\b(a|o|e|que|este|deste|neste)\b/i.test(c);
+  for (let i = 0; i < P.length && !out.payee; i++){
+    if (!KEYS.test(P[i])) continue;
+    const rest = lines[i].replace(KO, '').trim();
+    if (rest && okName(rest)) out.payee = rest;
+    else if (!rest){
+      let j = i + 1; if (/^NOME:?$/.test(P[j] || '')) j++;
+      if (okName(lines[j])) out.payee = lines[j];
+    }
+  }
+  const rd = /RECEBI(?:MOS)? DE ([^,]+)/i.exec(lines.join(' '));
+  if (rd){ out.kind = 'receita'; if (!out.payee) out.payee = rd[1].trim().slice(0, 60); }
+  // cupom/maquininha: nome da loja numa das primeiras linhas (só letras, curta)
+  if (!out.payee){
+    const skip = /COMPROVANTE|VIA|CLIENTE|ESTABELECIMENTO|CUPOM|NOTA|DOCUMENTO|AUXILIAR|SITEF|CNPJ|CPF|^\d|HTTP|AZULZINHA|STONE|CIELO|REDE|GETNET|PAGSEGURO|SUMUP/;
+    const c = lines.slice(0, 12).find((l, i) => /^[A-Za-zÀ-ú][A-Za-zÀ-ú .&'-]{2,40}$/.test(l) && !skip.test(P[lines.indexOf(l)]) && !/^(PAGAMENTO|TRANSFERENCIA|PIX|DATA|HORA|VALOR)/.test(plain(l)));
+    if (c) out.payee = c;
+  }
+  if (/PIX RECEBIDO|TRANSFERENCIA RECEBIDA|VOCE RECEBEU|RECEBIMENTO DE/.test(P.join(' '))) out.kind = 'receita';
+  return out;
+}
+function parseSpeech(text, ref){
+  const out = {}; let t = ' ' + text.toLowerCase().replace(/[.!?]+$/, '') + ' ';
+  const words = plain(t).toLowerCase().split(' ').filter(Boolean);
+  // valor em algarismos: "50", "50,90", "R$ 1.200", "50 reais e 90 centavos"
+  const re = /(r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*(reais|real|conto|contos|pila)?(?:\s+e\s+(\d{1,2})\s+centavos)?/gi;
+  const cands = []; let m;
+  while ((m = re.exec(t))){
+    const before = t.slice(0, m.index), after = t.slice(m.index + m[0].length);
+    if (/\bdia\s*$/i.test(before) || /^\s*(x|vezes|parcelas?|de cada)\b/i.test(after) || /\bem\s*$/i.test(before) && /^\s*(x|vezes)/i.test(after)) continue;
+    let v = num(m[2]); if (m[4]) v += +m[4] / 100;
+    if (v > 0) cands.push({ v: Math.round(v * 100) / 100, text: m[0].trim(), score: (m[1] || m[3] ? 2 : 0) + (/,\d\d/.test(m[2]) ? 1 : 0) });
+  }
+  cands.sort((a, b) => b.score - a.score);
+  if (cands[0]){ out.value = cands[0].v; out.valueText = cands[0].text; }
+  if (out.value == null){
+    // valor por extenso: "cinquenta reais", "cento e vinte"
+    const i = words.findIndex(w => w === 'reais' || w === 'real' || w === 'conto' || w === 'contos');
+    if (i > 0){ let j = i; while (j > 0 && (words[j - 1] in NUM_PAL || words[j - 1] === 'e' || words[j - 1] === 'mil')) j--; const v = wordsToNumber(words.slice(j, i)); if (v){ out.value = v; out.valueText = words.slice(j, i + 1).join(' '); } }
+  }
+  if (/\b(recebi|recebido|entrou|me pagou|me pagaram|vendi|depositaram)\b/.test(plain(t).toLowerCase())) out.kind = 'receita';
+  else if (/\b(paguei|gastei|comprei|pago|paga|despesa)\b/.test(plain(t).toLowerCase())) out.kind = 'despesa';
+  if (/\banteontem\b/i.test(t)) out.date = addDaysCore(ref, -2);
+  else if (/\bontem\b/i.test(t)) out.date = addDaysCore(ref, -1);
+  else if (/\bhoje\b/i.test(t)) out.date = ref;
+  else { const d = /\bdia (\d{1,2})\b/i.exec(t); if (d && +d[1] >= 1 && +d[1] <= 31){ let s = ref.slice(0, 8) + String(+d[1]).padStart(2, '0'); if (s > ref) s = addMonthsCore(s, -1); out.date = s; } }
+  const pm = /\b(?:em|parcelado em)\s+(\d{1,2}|duas|tres|três|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)\s*(?:x|vezes|parcelas)\b/i.exec(t);
+  if (pm){ const n = /^\d+$/.test(pm[1]) ? +pm[1] : NUM_PAL[plain(pm[1]).toLowerCase()]; if (n > 1) out.parcelas = n; }
+  // descrição: a frase sem o valor, verbos e datas
+  let d = text;
+  if (out.valueText){ const i = d.toLowerCase().indexOf(out.valueText.toLowerCase()); if (i >= 0) d = d.slice(0, i) + ' ' + d.slice(i + out.valueText.length); }
+  d = d.replace(/\b(paguei|gastei|comprei|recebi|foi|de|no|na|do|da|hoje|ontem|anteontem|reais|real|parcelado|em \d+ ?(x|vezes|parcelas)|de \d+ ?(x|vezes|parcelas))\b/gi, m => /^(de|no|na|do|da)$/i.test(m) ? m : ' ')
+       .replace(/\bdia \d{1,2}\b/gi, ' ').replace(/r\$/gi, ' ').replace(/\s+/g, ' ').trim().replace(/^(de|no|na|do|da|com|pra|para)\s+/i, '').replace(/\s+(de|no|na|do|da|com)$/i, '');
+  if (d) out.desc = d.charAt(0).toUpperCase() + d.slice(1);
+  return out;
+}
+const addDaysCore = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const addMonthsCore = (s, n) => { const [y, m, d] = s.split('-').map(Number); const t = new Date(y, m - 1 + n, 1), last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`; };
 // ==END CORE==
 
 const LS = 'financas.v1';
@@ -807,6 +927,7 @@ async function syncNow(first){
       // outro aparelho gravou no meio: tenta de novo com a versão nova
     }
     SY.meta.last = Date.now(); syncSaveMeta(); setSyncStatus('ok');
+    attFlush();
   } catch (e) {
     if (e.status === 401 || /sem login|refresh/i.test(e.message)){ setSyncStatus('err', 'Entre de novo na sincronização (Contas e backup).'); }
     else setSyncStatus(navigator.onLine === false ? 'offline' : 'err', e.message);
@@ -825,6 +946,111 @@ function setSyncStatus(s, msg){
   el.querySelector('span').textContent = { ok: 'Sincronizado', busy: 'Sincronizando…', offline: 'Offline', err: 'Erro', off: '' }[s];
 }
 // ==END SYNC==
+
+// ==ANEXOS== comprovantes (foto/PDF) e áudios: guardados no aparelho e, criptografados, na nuvem
+const ATT = { db: null, urls: {} };
+function attDB(){
+  return ATT.db ||= new Promise((res, rej) => {
+    const r = indexedDB.open('financas-anexos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('a');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function attPut(id, blob){
+  const db = await attDB();
+  return new Promise((res, rej) => { const t = db.transaction('a', 'readwrite'); t.objectStore('a').put(blob, id); t.oncomplete = res; t.onerror = () => rej(t.error); });
+}
+async function attLocal(id){
+  const db = await attDB();
+  return new Promise((res, rej) => { const q = db.transaction('a').objectStore('a').get(id); q.onsuccess = () => res(q.result || null); q.onerror = () => rej(q.error); });
+}
+const attNewId = () => 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const attPath = id => `${cfgUrl()}/storage/v1/object/%s/anexos/${SY.meta.session.user}/${id}`;
+async function attAuthHeaders(){ await refreshSession(); return { apikey: cfgAnon(), Authorization: 'Bearer ' + SY.meta.session.access_token }; }
+async function attUpload(id){
+  const blob = await attLocal(id); if (!blob) return;
+  const key = await syncKey(), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, await blob.arrayBuffer());
+  const r = await fetch(attPath(id).replace('%s/', ''), { method: 'POST', headers: { ...(await attAuthHeaders()), 'x-upsert': 'true', 'Content-Type': 'application/octet-stream' }, body: new Blob([iv, ct]) });
+  if (!r.ok) throw new Error('envio do comprovante: HTTP ' + r.status);
+}
+async function attGet(a){
+  let blob = await attLocal(a.id);
+  if (blob) return blob;
+  if (!SY.meta.on || !SY.meta.session) return null;
+  const r = await fetch(attPath(a.id).replace('%s', 'authenticated'), { headers: await attAuthHeaders() });
+  if (!r.ok) return null;
+  const buf = new Uint8Array(await r.arrayBuffer());
+  const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, await syncKey(), buf.slice(12));
+  blob = new Blob([plainBuf], { type: a.mime });
+  attPut(a.id, blob).catch(() => {});
+  return blob;
+}
+// fila de envio: o que foi anexado sem internet sobe depois
+let attBusy = false;
+async function attFlush(){
+  if (attBusy || !SY.meta.on || !SY.meta.session || !(SY.meta.upq || []).length) return;
+  attBusy = true;
+  try {
+    for (const id of [...SY.meta.upq]){
+      await attUpload(id);
+      SY.meta.upq = SY.meta.upq.filter(x => x !== id); syncSaveMeta();
+    }
+  } catch (e) { SY.attErr = e.message; }
+  finally { attBusy = false; }
+}
+function attQueue(list){ SY.meta.upq = [...new Set([...(SY.meta.upq || []), ...list.map(a => a.id)])]; syncSaveMeta(); attFlush(); }
+// foto: reduz para ~1600px em JPEG (fica com 150–300 KB)
+async function compressImage(file){
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (e) { src = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file); }); }
+  const w = src.width, h = src.height, k = Math.min(1, 1600 / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.72));
+  return { blob, canvas: c };
+}
+// leitura do texto da foto, dentro do aparelho (Tesseract, carregado só quando precisa)
+let tessWorker = null;
+const absUrl = p => new URL(p, location.href).href;
+function loadScript(src){ return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+async function ocrImage(canvas, progress){
+  if (!window.Tesseract) await loadScript('vendor/tess/tesseract.min.js');
+  tessWorker ||= Tesseract.createWorker('por', 1, {
+    workerPath: absUrl('vendor/tess/worker.min.js'), corePath: absUrl('vendor/tess/'), langPath: absUrl('vendor/tess'), gzip: true,
+    logger: m => progress && m.status === 'recognizing text' && progress(Math.round(m.progress * 100))
+  });
+  const w = await tessWorker;
+  const { data } = await w.recognize(canvas);
+  return data.text || '';
+}
+async function pdfText(blob){
+  const pages = await pdfPages(await blob.arrayBuffer());
+  return pages.flat().map(r => r.segs.map(s => s.s).join(' ')).join('\n');
+}
+const attIcon = a => a.kind === 'audio' ? '🎙' : a.kind === 'pdf' ? '📄' : '🖼';
+async function openAttachments(item){
+  const dlg = $('#dlg');
+  dlg.innerHTML = `<form method="dialog"><h2>${esc(item.desc)}</h2>
+    <p class="muted" style="margin:0">${fmtDate(item.date || item.due)} · ${money(item.amount)} · ${esc(accName(item.accountId))}</p>
+    <div id="attview" class="attview">${item.att.map(a => `<div data-a="${esc(a.id)}" class="muted">${attIcon(a)} carregando…</div>`).join('')}</div>
+    <div class="row" style="justify-content:flex-end"><button class="btn">Fechar</button></div></form>`;
+  dlg.showModal();
+  for (const a of item.att){
+    const el = dlg.querySelector(`[data-a="${CSS.escape(a.id)}"]`);
+    try {
+      const blob = await attGet(a);
+      if (!blob){ el.textContent = attIcon(a) + ' ainda não chegou neste aparelho (o outro aparelho precisa estar com internet para enviar).'; continue; }
+      const url = ATT.urls[a.id] ||= URL.createObjectURL(blob);
+      el.className = '';
+      el.innerHTML = a.kind === 'foto' ? `<a href="${url}" target="_blank"><img src="${url}" alt="comprovante"></a>`
+        : a.kind === 'pdf' ? `<a class="btn" href="${url}" target="_blank">📄 Abrir o PDF do comprovante</a>`
+        : `<audio controls src="${url}"></audio>${a.text ? `<div class="muted">“${esc(a.text)}”</div>` : ''}`;
+    } catch (e) { el.textContent = attIcon(a) + ' não consegui abrir: ' + e.message; }
+  }
+}
+// ==END ANEXOS==
 
 const UI = { area: S.prefs.area || 'tudo', tab: 'resumo', month: null, f: { month: '', acc: '', cat: '', q: '' }, open: new Set(), openG: new Set(), lq: '' };
 const $ = s => document.querySelector(s);
@@ -926,6 +1152,7 @@ function importOFX(stmts, fname, R){
         Math.abs(s.amount - t.amount) <= Math.max(1, Math.abs(s.amount) * 0.03) && dayDiff(s.due, t.date) <= 7);
       if (si >= 0 && catOk(S, S.scheduled[si].categoryId)){
         tx.categoryId = S.scheduled[si].categoryId; tx.status = 'previsto'; tx.memo = S.scheduled[si].desc;
+        if (S.scheduled[si].att) tx.att = S.scheduled[si].att;
         S.scheduled.splice(si, 1); R.sched++;
         if (!generic){ R.taught[key] ||= {}; R.taught[key][tx.categoryId] = (R.taught[key][tx.categoryId] || 0) + 1; }
       } else applyClass(tx);
@@ -1238,6 +1465,9 @@ function openNew(){
   dlg.innerHTML = `<form id="fnew">
     <h2>Novo lançamento</h2>
     <div class="seg"><label><input type="radio" name="tipo" value="despesa" checked>Despesa</label><label><input type="radio" name="tipo" value="receita">Receita</label></div>
+    <div class="attbar"><button type="button" class="btn small" data-x="att">📎 Comprovante</button><button type="button" class="btn small" data-x="mic">🎤 Falar</button><span id="attmsg" class="muted"></span></div>
+    <div id="attlist" class="attlist"></div>
+    <input type="file" id="attfile" accept="image/*,application/pdf" hidden>
     <label>Descrição<input type="text" name="desc" required placeholder="Ex.: Conta de luz, Parcela do trator…"></label>
     <div class="two"><label>Valor (R$)<input type="text" name="valor" inputmode="decimal" required placeholder="0,00"></label>
       <label>Data (ou vencimento)<input type="date" name="data" value="${tdy}" required></label></div>
@@ -1250,6 +1480,98 @@ function openNew(){
     <div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-x="cancel">Cancelar</button><button class="btn primary">Salvar</button></div>
   </form>`;
   const f = dlg.querySelector('form');
+  // ---- comprovante e áudio ----
+  const draft = { att: [], touched: {} };
+  ['valor', 'data', 'desc'].forEach(n => f[n].addEventListener('input', () => draft.touched[n] = true));
+  const msg = (t, cls) => { const el = f.querySelector('#attmsg'); el.textContent = t || ''; el.className = cls || 'muted'; };
+  const drawAtt = () => {
+    f.querySelector('#attlist').innerHTML = draft.att.map((a, i) => `<span class="attchip">${a.kind === 'foto' && a.url ? `<img src="${a.url}" alt="">` : attIcon(a)} ${a.kind === 'audio' ? 'áudio' : a.kind === 'pdf' ? 'PDF' : 'foto'}<button type="button" data-rm="${i}" title="Remover">✕</button></span>`).join('');
+  };
+  f.querySelector('#attlist').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b){ draft.att.splice(+b.dataset.rm, 1); drawAtt(); } });
+  const setKind = k => { if (f.tipo.value !== k){ f.tipo.value = k; f.cat.innerHTML = catOptions(null, k === 'receita' ? 1 : -1); } };
+  const fill = (o, fromSpeech) => {
+    const got = [];
+    if (o.kind) setKind(o.kind);
+    let v = o.value;
+    if (o.parcelas > 1){
+      if (!fromSpeech) v = o.parcela || (o.value ? Math.round(o.value / o.parcelas * 100) / 100 : null);
+      f.rep.value = 'parc'; f.n.value = o.parcelas; got.push(o.parcelas + 'x');
+    }
+    if (v && !draft.touched.valor){ f.valor.value = v.toFixed(2).replace('.', ','); got.push(money(v)); }
+    if (o.date && !draft.touched.data){ f.data.value = o.date; if (o.date > todayStr()) f.sit.value = 'prev'; got.push(fmtDate(o.date)); }
+    const d = fromSpeech ? o.desc : o.payee;
+    if (d && !draft.touched.desc){ f.desc.value = d; got.push('“' + d + '”'); }
+    // categoria: o que o app já aprendeu sobre esse nome
+    if (f.desc.value && !f.cat.value){
+      const amt = (f.tipo.value === 'receita' ? 1 : -1) * (num(f.valor.value) || 1);
+      const { key, generic } = txKey(f.desc.value, '', amt);
+      const r = classifyWith(S, { desc: f.desc.value, amount: amt, key, generic });
+      const c = r.categoryId || r.suggestedId;
+      if (c && cat(c)){ f.cat.value = c; got.push(catName(c)); }
+    }
+    note();
+    return got;
+  };
+  const attFile = f.querySelector('#attfile');
+  f.querySelector('[data-x=att]').onclick = () => attFile.click();
+  attFile.onchange = async () => {
+    const file = attFile.files[0]; attFile.value = ''; if (!file) return;
+    const isPdf = /pdf/i.test(file.type) || /\.pdf$/i.test(file.name);
+    try {
+      msg('Lendo o comprovante…');
+      let blob, text = '';
+      const a = { id: attNewId(), kind: isPdf ? 'pdf' : 'foto' };
+      if (isPdf){ blob = file; a.mime = 'application/pdf'; draft.att.push(a); drawAtt(); text = await pdfText(file); }
+      else {
+        const r = await compressImage(file); blob = r.blob; a.mime = 'image/jpeg'; a.url = URL.createObjectURL(blob);
+        draft.att.push(a); drawAtt();
+        text = await ocrImage(r.canvas, p => msg(`Lendo a foto… ${p}%`));
+      }
+      a.blob = blob; a.size = blob.size;
+      const got = fill(parseReceipt(text, todayStr()), false);
+      msg(got.length ? 'Li no comprovante: ' + got.join(' · ') + '. Confira.' : 'Comprovante anexado. Não consegui ler o valor: digite abaixo.', got.length ? 'ok' : 'muted');
+    } catch (e) { msg('Comprovante anexado, mas não consegui ler o texto. Preencha abaixo.'); }
+  };
+  let rec = null;
+  const micBtn = f.querySelector('[data-x=mic]');
+  micBtn.onclick = async () => {
+    if (rec) return rec.stop();
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (e) { return msg('Não consegui usar o microfone. Libere o acesso ao microfone para este app nos ajustes.'); }
+    const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm'].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+    const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined), chunks = [];
+    mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    mr.start();
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let sr = null, finalText = '', interim = '';
+    if (SR){
+      sr = new SR(); sr.lang = 'pt-BR'; sr.continuous = true; sr.interimResults = true;
+      sr.onresult = e => { interim = ''; for (let i = e.resultIndex; i < e.results.length; i++){ const r = e.results[i]; if (r.isFinal) finalText += r[0].transcript + ' '; else interim += r[0].transcript; } msg('“' + (finalText + interim).trim() + '”'); };
+      sr.onerror = () => {};
+      try { sr.start(); } catch (e) { sr = null; }
+    }
+    const t0 = Date.now();
+    micBtn.classList.add('rec');
+    const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); micBtn.textContent = `⏹ Parar 0:${String(s).padStart(2, '0')}`; if (s >= 60) rec && rec.stop(); }, 250);
+    msg(sr ? 'Pode falar: valor, o que foi, onde…' : 'Gravando…');
+    rec = { stop: async () => {
+      const r = rec; rec = null; clearInterval(tick);
+      micBtn.classList.remove('rec'); micBtn.textContent = '🎤 Falar';
+      await new Promise(res => { mr.onstop = res; mr.stop(); });
+      stream.getTracks().forEach(t => t.stop());
+      if (sr){ try { sr.stop(); } catch (e) {} await new Promise(res => setTimeout(res, 700)); }
+      const blob = new Blob(chunks, { type: mr.mimeType || mime || 'audio/webm' });
+      const text = (finalText || interim).trim();
+      if (blob.size) draft.att.push({ id: attNewId(), kind: 'audio', mime: blob.type, size: blob.size, blob, text: text || undefined });
+      drawAtt();
+      if (text){
+        const got = fill(parseSpeech(text, todayStr()), true);
+        msg('Entendi: ' + (got.length ? got.join(' · ') : '“' + text + '”') + '. Confira.', 'ok');
+      } else msg(sr ? 'Áudio guardado. Não consegui transformar em texto: digite a descrição.' : 'Áudio guardado. Este navegador não transforma voz em texto; digite a descrição (no iPhone, pode usar o 🎤 do teclado).');
+    } };
+  };
+  dlg.addEventListener('close', () => { if (rec) rec.stop(); }, { once: true });
   const note = () => {
     const rep = f.rep.value, n = +f.n.value || 2, v = Math.abs(num(f.valor.value)) || 0;
     f.querySelector('#nwrap').hidden = rep === '1';
@@ -1277,22 +1599,25 @@ function openNew(){
     if (!f.cat.value || f.cat.value === '__new') return toast('Escolha a categoria.');
     if (!S.accounts[f.conta.value]) return toast('Escolha a conta.');
     saveManual({ kind: f.tipo.value, desc: f.desc.value.trim(), value: v, date: f.data.value, accountId: f.conta.value,
-      categoryId: f.cat.value, paid: f.sit.value === 'pago', rep: f.rep.value, n: Math.max(2, Math.min(360, +f.n.value || 2)) });
+      categoryId: f.cat.value, paid: f.sit.value === 'pago', rep: f.rep.value, n: Math.max(2, Math.min(360, +f.n.value || 2)), att: draft.att });
     dlg.close();
   };
   note(); dlg.showModal(); f.desc.focus();
 }
 function saveManual(o){
+  // anexos: guarda no aparelho e põe na fila de envio para a nuvem
+  const att = (o.att || []).map(a => { if (a.blob) attPut(a.id, a.blob).catch(() => {}); return { id: a.id, kind: a.kind, mime: a.mime, size: a.size, ...(a.text ? { text: a.text } : {}) }; });
+  if (att.length) setTimeout(() => attQueue(att), 300);
   const amount = (o.kind === 'despesa' ? -1 : 1) * o.value, n = o.rep === '1' ? 1 : o.n, stamp = Date.now().toString(36);
   let nt = 0, ns = 0;
   for (let i = 0; i < n; i++){
     const date = addMonths(o.date, i), desc = o.rep === 'parc' ? `${o.desc} ${i + 1}/${n}` : o.desc;
     if (o.paid && i === 0){
       const { key, generic } = txKey(desc, '', amount);
-      S.transactions.push({ id: 'man|' + stamp + '|' + i, accountId: o.accountId, date, amount, desc, key, generic, categoryId: o.categoryId, status: 'manual', src: 'manual' });
+      S.transactions.push({ id: 'man|' + stamp + '|' + i, accountId: o.accountId, date, amount, desc, key, generic, categoryId: o.categoryId, status: 'manual', src: 'manual', ...(i === 0 && att.length ? { att } : {}) });
       nt++;
     } else {
-      S.scheduled.push({ id: 'sm|' + stamp + '|' + i, accountId: o.accountId, due: date, amount, desc, categoryId: o.categoryId, kind: 'manual' });
+      S.scheduled.push({ id: 'sm|' + stamp + '|' + i, accountId: o.accountId, due: date, amount, desc, categoryId: o.categoryId, kind: 'manual', ...(i === 0 && att.length ? { att } : {}) });
       ns++;
     }
   }
@@ -1346,7 +1671,7 @@ function vConc(){
   </div>
   <div class="card"><h2>Previstos que venceram e não apareceram no extrato (${late.length})</h2>
     <p class="hint">Pode ser que o valor tenha vindo diferente (ex.: conta de luz) ou que ainda não tenha sido pago. Se achar o lançamento certo, clique em "É este".</p>
-    ${late.length ? `<table class="stack">${late.map(({ s, cands }) => `<tr><td class="num dcol">${fmtDate(s.due)}</td><td class="c-d">${esc(s.desc)}<div class="muted"><span class="mdate">${fmtDate(s.due)} · </span>${esc(catName(s.categoryId))} · ${esc(accName(s.accountId))}</div>
+    ${late.length ? `<table class="stack">${late.map(({ s, cands }) => `<tr><td class="num dcol">${fmtDate(s.due)}</td><td class="c-d">${esc(s.desc)}${s.att && s.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(s.id)}">${s.att.map(attIcon).join('')}</button>` : ''}<div class="muted"><span class="mdate">${fmtDate(s.due)} · </span>${esc(catName(s.categoryId))} · ${esc(accName(s.accountId))}</div>
       ${cands.length ? `<div class="cand">${cands.map(t => candBtn(s, t)).join('')}</div>` : ''}</td>
       <td class="r num c-v ${amtCls(s.amount)}">${money(s.amount)}</td>
       <td class="r" style="white-space:nowrap"><button class="btn small" data-act="schpaid" data-id="${esc(s.id)}" title="Registrar como pago na data do vencimento">Já paguei</button>
@@ -1355,7 +1680,7 @@ function vConc(){
   </div>
   <div class="card"><h2>Lançados à mão que não apareceram no extrato (${unseen.length})</h2>
     <p class="hint">O extrato dessas contas já cobre a data, mas não trouxe um lançamento com o mesmo valor. Confira se o valor ou a conta estão certos.</p>
-    ${unseen.length ? `<table class="stack">${unseen.map(t => `<tr><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(catName(t.categoryId))} · ${esc(accName(t.accountId))}</div></td>
+    ${unseen.length ? `<table class="stack">${unseen.map(t => `<tr><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}${t.att && t.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(t.id)}">${t.att.map(attIcon).join('')}</button>` : ''}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(catName(t.categoryId))} · ${esc(accName(t.accountId))}</div></td>
       <td class="r num c-v ${amtCls(t.amount)}">${money(t.amount)}</td>
       <td class="r" style="white-space:nowrap"><button class="btn small" data-act="keep" data-id="${esc(t.id)}" title="Está certo assim (ex.: pago em dinheiro)">Manter</button>
       <button class="btn small danger" data-act="txdel" data-id="${esc(t.id)}">Excluir</button></td></tr>`).join('')}</table>` : '<p class="muted">Nada pendente. ✓</p>'}
@@ -1364,6 +1689,7 @@ function vConc(){
 function linkScheduled(sid, txId){
   const s = S.scheduled.find(x => x.id === sid), t = S.transactions.find(x => x.id === txId);
   if (!s || !t) return;
+  if (s.att) t.att = (t.att || []).concat(s.att);
   t.categoryId = s.categoryId; t.status = 'previsto'; t.suggestedId = null; t.memo = s.desc + (Math.abs(t.amount - s.amount) >= 0.01 ? ` (previsto ${money(s.amount)})` : '');
   learnKey(t, s.categoryId);
   S.scheduled = S.scheduled.filter(x => x.id !== sid);
@@ -1640,7 +1966,7 @@ function renderTxList(){
       <select data-act="bulkcat" data-amt="${tot}" style="max-width:280px">${catOptions(null, tot, '— escolher —')}</select></div>` : '') +
     `<div class="card" style="padding:6px 10px"><table class="stack">
     <tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="r">Valor</th></tr>
-    ${shown.map(t => `<tr><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(accName(t.accountId))}${how[t.status] ? `<span class="tag">${how[t.status]}</span>` : ''}${t.ofxId ? '<span class="tag">✓ conferido no extrato</span>' : ''}${t.memo ? ' · ' + esc(t.memo) : ''}</div></td>
+    ${shown.map(t => `<tr><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(accName(t.accountId))}${how[t.status] ? `<span class="tag">${how[t.status]}</span>` : ''}${t.ofxId ? '<span class="tag">✓ conferido no extrato</span>' : ''}${t.att && t.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(t.id)}">${t.att.map(attIcon).join('')} ver</button>` : ''}${t.memo ? ' · ' + esc(t.memo) : ''}</div></td>
       <td><select data-act="txcat" data-id="${esc(t.id)}" data-amt="${t.amount}" style="max-width:260px">${catOptions(t.categoryId, t.amount, 'A classificar')}</select></td>
       <td class="r num c-v ${amtCls(t.amount)}">${money(t.amount)}${t.src === 'manual' ? ` <button class="btn small danger" data-act="txdel" data-id="${esc(t.id)}" title="Excluir este lançamento manual">✕</button>` : ''}</td></tr>`).join('')}
     </table>
@@ -1702,6 +2028,7 @@ function vSync(){
   const needCfg = !cfgUrl() || !cfgAnon();
   return `<div class="card" id="synccard"><h2>Sincronização entre aparelhos</h2>
     ${on ? `<p>Ligada como <b>${esc(m.email || '')}</b>. ${SY.status === 'ok' ? `<span class="ok">✓ sincronizado${m.last ? ' às ' + new Date(m.last).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}</span>` : SY.status === 'err' ? `<span class="bad">Erro: ${esc(SY.msg)}</span>` : SY.status === 'offline' ? 'Sem internet; sincroniza quando voltar.' : 'Sincronizando…'}</p>
+      ${(m.upq || []).length ? `<p class="muted">📎 ${(m.upq || []).length} comprovante(s) aguardando envio para a nuvem${SY.attErr ? ` (${esc(SY.attErr)})` : ''}.</p>` : ''}
       <p class="hint">O que você muda aqui aparece nos outros aparelhos em poucos segundos. Os dados vão criptografados com uma chave que sai da sua senha: nem o serviço da nuvem consegue ler.</p>
       <div class="row"><button class="btn" data-act="syncnow">Sincronizar agora</button><button class="btn danger" data-act="syncoff">Sair neste aparelho</button></div>`
     : `<p class="hint">Use o mesmo e-mail e senha no computador e no iPhone para ver os mesmos dados nos dois. Os dados vão <b>criptografados</b> com uma chave que sai da sua senha: nem o serviço da nuvem consegue ler. <b>Guarde bem a senha</b>: sem ela, a cópia na nuvem não pode ser aberta.</p>
@@ -1785,6 +2112,7 @@ main.addEventListener('click', e => {
   else if (a === 'goto'){ UI.tab = b.dataset.tab; render(); scrollTo(0, 0); }
   else if (a === 'toggle'){ UI.open.has(key) ? UI.open.delete(key) : UI.open.add(key); render(); }
   else if (a === 'mstep'){ const ms = months(), i = ms.indexOf(UI.month) + (+b.dataset.d); if (ms[i]){ UI.month = ms[i]; render(); } }
+  else if (a === 'attview'){ const it = S.transactions.find(x => x.id === id) || S.scheduled.find(x => x.id === id); if (it && it.att) openAttachments(it); }
   else if (a === 'area'){ UI.area = S.prefs.area = b.dataset.a; save(); render(); }
   else if (a === 'catadd-toggle'){ const r = $('#catadd'); r.hidden = !r.hidden; if (!r.hidden) $('#newgroup').focus(); }
   else if (a === 'gopen'){ const g = b.dataset.g; UI.openG.has(g) ? UI.openG.delete(g) : UI.openG.add(g); render(); }
@@ -1796,7 +2124,7 @@ main.addEventListener('click', e => {
   else if (a === 'schpaid'){
     const s = S.scheduled.find(x => x.id === id); if (!s) return;
     const { key, generic } = txKey(s.desc, '', s.amount);
-    S.transactions.push({ id: 'man|' + Date.now().toString(36), accountId: s.accountId, date: s.due, amount: s.amount, desc: s.desc, key, generic, categoryId: s.categoryId, status: 'manual', src: 'manual', keep: true });
+    S.transactions.push({ id: 'man|' + Date.now().toString(36), accountId: s.accountId, date: s.due, amount: s.amount, desc: s.desc, key, generic, categoryId: s.categoryId, status: 'manual', src: 'manual', keep: true, ...(s.att ? { att: s.att } : {}) });
     S.scheduled = S.scheduled.filter(x => x.id !== id);
     S.transactions.sort((x, y) => y.date.localeCompare(x.date)); save(); render(); toast(`"${s.desc}" registrado como pago em ${fmtDate(s.due)}.`);
   }
