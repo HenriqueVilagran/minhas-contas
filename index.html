@@ -85,6 +85,7 @@ main{max-width:1160px;padding:22px 28px 60px}
 select,input[type=text],input[type=search]{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:7px 10px;max-width:100%}
 select:focus,input:focus{outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:0;border-color:var(--accent)}
 .link{background:none;border:0;padding:0;color:inherit;cursor:pointer;text-align:left;font-weight:600}
+.chip.alt{background:transparent;color:var(--text-2);border-color:var(--border);font-weight:500}
 .chip{border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);color:var(--accent);background:var(--accent-2);border-radius:999px;padding:3px 11px;cursor:pointer;font-size:12.5px;font-weight:600;white-space:nowrap}
 .chip:hover{background:var(--accent);color:var(--accent-ink)}
 .tag{font-size:11px;padding:1px 8px;border-radius:999px;background:var(--surface-3);color:var(--text-2);margin-left:6px;white-space:nowrap}
@@ -519,10 +520,30 @@ function classifyWith(state, tx){
   let r = ruleHit(true);
   if (r) return { categoryId: r.categoryId, status: 'regra' };
   const learned = !tx.generic && state.learned[tx.key];
-  if (learned && catOk(state, learned)) return { categoryId: learned, status: 'auto' };
+  if (learned && catOk(state, learned)){
+    // fornecedor com histórico em mais de uma categoria (ex.: posto: cigarro e diesel) e valor fora do padrão: pergunta
+    const by = !tx.generic ? amountsByCat(state, tx) : {};
+    const med = median(by[learned] || []);
+    if (Object.keys(by).length >= 2 && med && (Math.abs(tx.amount) > med * 3 || Math.abs(tx.amount) < med / 3))
+      return { categoryId: null, status: 'pendente', suggestedId: closestByAmount(by, tx.amount) || suggestWith(state, tx) };
+    return { categoryId: learned, status: 'auto' };
+  }
   r = ruleHit(false);
   if (r && catOk(state, r.categoryId)) return { categoryId: r.categoryId, status: 'regra' };
   return { categoryId: null, status: 'pendente', suggestedId: suggestWith(state, tx) };
+}
+const median = a => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+// valores (positivos) dos lançamentos já classificados do mesmo fornecedor, por categoria
+function amountsByCat(state, tx){
+  const by = {}, weak = id => (state.categories.find(c => c.id === id) || {}).weak;
+  for (const t of state.transactions) if (t !== tx && t.key === tx.key && t.categoryId && !weak(t.categoryId) && catOk(state, t.categoryId)) (by[t.categoryId] ||= []).push(Math.abs(t.amount));
+  return by;
+}
+// categoria cujo valor típico é o mais parecido com este
+function closestByAmount(by, amount){
+  const v = Math.abs(amount) || 0.01; let best = null, bd = Infinity;
+  for (const [id, a] of Object.entries(by)){ const d = Math.abs(Math.log(v / (median(a) || 0.01))); if (d < bd){ bd = d; best = id; } }
+  return best;
 }
 function suggestWith(state, tx){
   const weak = id => (state.categories.find(c => c.id === id) || {}).weak;
@@ -534,6 +555,8 @@ function suggestWith(state, tx){
     const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
     return top && top[1] >= 2 && top[1] / n >= 0.6 && catOk(state, top[0]) ? top[0] : null;
   }
+  const by = amountsByCat(state, tx);
+  if (Object.keys(by).length >= 2) return closestByAmount(by, tx.amount);  // mesmo fornecedor em várias categorias: decide pelo valor
   const hint = (state.hints || {})[tx.key];
   if (hint && catOk(state, hint)) return hint;
   const dir = tx.key[0], toks = tx.key.slice(2).split(' ');
@@ -549,7 +572,11 @@ function suggestWith(state, tx){
     if (oneWordBrand) score = Math.max(score, 0.5);
     if (score > bestScore){ bestScore = score; best = cat; }
   }
-  return bestScore >= 0.5 ? best : null;
+  if (bestScore < 0.5) return null;
+  // nome parecido mas valor muito diferente do normal da categoria (ex.: R$ 150 num posto x cigarro de R$ 20): não sugere
+  const vals = state.transactions.filter(t => t.categoryId === best).map(t => Math.abs(t.amount)), med = median(vals);
+  if (vals.length >= 5 && med && (Math.abs(tx.amount) > med * 4 || Math.abs(tx.amount) < med / 4)) return null;
+  return best;
 }
 // ---------- PDF do Santander (extrato consolidado e fatura do cartão) ----------
 // recebe as linhas do PDF (cada linha = pedaços de texto com posição x) e devolve no mesmo formato do OFX
@@ -769,7 +796,7 @@ const DEFAULT_CATS = [
 ];
 const DEFAULT_RULES = [
   ['IFOOD','alimentacao'], ['UBER','transporte'], ['NETFLIX','assinaturas'], ['SPOTIFY','assinaturas'],
-  ['FARMACIA','saude'], ['DROGARIA','saude'], ['POSTO','combustivel'],
+  ['FARMACIA','saude'], ['DROGARIA','saude'],
   ['SUPERMERCADO','mercado'], ['FATURA CARTAO','fatura'], ['DEB AUTOM DE FATURA','fatura'], ['IOF','taxas'], ['TARIFA','taxas'],
   ['SALARIO','salario'], ['APLICACAO','invest'], ['RESGATE','invest'], ['CONTA INVESTIMENTO','invest'],
 ];
@@ -947,7 +974,7 @@ async function syncNow(first){
       const mStr = recStr(M.recs), lStr = SY.prev || recStr(localRecs);
       const localChanged = Object.keys(mStr).length !== Object.keys(lStr).length || Object.keys(mStr).some(k => mStr[k] !== lStr[k]);
       if (localChanged){
-        S = implode(M.recs); SY.prev = mStr;
+        S = implode(M.recs); SY.prev = mStr; fixGenericFuel();
         try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {}
         render();
       }
@@ -1420,13 +1447,33 @@ async function importFiles(files){
 }
 
 // ---------- ações de classificação ----------
-function learnKey(tx, catId){ if (!tx.generic){ S.learned[tx.key] = catId; delete S.hints[tx.key]; } }
+// histórico do fornecedor: em quais categorias os lançamentos dele estão
+function keyHistory(key){ const h = {}; for (const t of S.transactions) if (t.key === key && t.categoryId && !isWeak(t.categoryId)) h[t.categoryId] = (h[t.categoryId] || 0) + 1; return h; }
+function keyMixed(key, catId){ const h = keyHistory(key), tot = Object.values(h).reduce((a, b) => a + b, 0); return tot >= 2 && (h[catId] || 0) / tot < 0.75; }
+// ensina o fornecedor; se ele se divide entre categorias, só sugere (devolve false)
+function learnKey(tx, catId){
+  if (tx.generic) return false;
+  if (keyMixed(tx.key, catId)){ delete S.learned[tx.key]; S.hints[tx.key] = catId; return false; }
+  S.learned[tx.key] = catId; delete S.hints[tx.key]; return true;
+}
+// recalcula o que o app sabe de cada fornecedor pelo histórico atual: ≥ 70% numa categoria decora, senão só sugere
+function relearn(keys){
+  for (const k of keys){
+    const h = keyHistory(k), tot = Object.values(h).reduce((a, b) => a + b, 0); if (!tot) continue;
+    const [top, n] = Object.entries(h).sort((a, b) => b[1] - a[1])[0];
+    if (n / tot >= 0.7){ S.learned[k] = top; delete S.hints[k]; } else { delete S.learned[k]; S.hints[k] = top; }
+  }
+}
+const MIXED_MSG = k => `"${title(k)}" aparece em mais de uma categoria (ex.: os dois carros). Nas próximas vou sugerir, sem classificar sozinho.`;
+// outras categorias já usadas para o fornecedor, para mostrar como botões rápidos
+function altCats(key, excl){ return Object.entries(keyHistory(key)).filter(([id]) => id !== excl && cat(id)).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([id]) => id); }
+const shortCat = id => splitPath(catName(id)).slice(-2).join(SEP);
 function assignGroup(key, catId){
   let n = 0, gen = false;
   for (const t of S.transactions) if (t.key === key && !t.categoryId){ t.categoryId = catId; t.status = 'manual'; t.suggestedId = null; n++; gen = t.generic; }
-  if (!gen){ S.learned[key] = catId; delete S.hints[key]; }
+  const learned = !gen && learnKey({ key, generic: false }, catId);
   reapplyPending(); save(); render();
-  toast(`${n} lançamento(s) de "${title(key)}" → ${catName(catId)}.` + (gen ? '' : ' Vou lembrar nas próximas importações.'));
+  toast(`${n} lançamento(s) de "${title(key)}" → ${catName(catId)}.` + (learned ? ' Vou lembrar nas próximas importações.' : gen ? '' : ' ' + MIXED_MSG(key)));
 }
 function acceptAllSuggestions(){
   let n = 0;
@@ -1440,7 +1487,7 @@ function setTxCat(id, catId, learn){
   const tx = S.transactions.find(t => t.id === id); if (!tx) return;
   tx.categoryId = catId || null; tx.status = catId ? 'manual' : 'pendente';
   if (!catId || !learn || tx.generic){ save(); updateBadge(); return; }
-  learnKey(tx, catId);
+  if (!learnKey(tx, catId)){ save(); updateBadge(); toast(MIXED_MSG(tx.key)); return; }
   S.transactions.filter(t => t.key === tx.key && !t.categoryId).forEach(t => { t.categoryId = catId; t.status = 'auto'; });
   const others = S.transactions.filter(t => t.key === tx.key && t.categoryId && t.categoryId !== catId);
   save(); updateBadge();
@@ -1505,7 +1552,7 @@ const PLANO = [
       'Moradia > Manutenção e reformas', 'Moradia > Móveis e utensílios', 'Moradia > Outros',
       'Alimentação > Mercado', 'Alimentação > Restaurante / almoço', 'Alimentação > Lanches e padaria', 'Alimentação > Delivery', 'Alimentação > Outros',
       ...VEIC.map(x => 'Veículos > Frontier > ' + x), ...VEIC.map(x => 'Veículos > Trailblazer > ' + x),
-      'Veículos > Moto Tornado', 'Veículos > Combustível', 'Veículos > Estacionamento e pedágio', 'Veículos > Uber / apps', 'Veículos > Outros',
+      'Veículos > Moto Tornado', 'Veículos > Estacionamento e pedágio', 'Veículos > Uber / apps', 'Veículos > Outros',
       'Filhos > Escola', 'Filhos > Natação e atividades', 'Filhos > Roupas', 'Filhos > Outros',
       'Saúde > Consultas', 'Saúde > Exames', 'Saúde > Remédios', 'Saúde > Academia', 'Saúde > Outros',
       'Família > Presentes', 'Família > Ajuda a familiares', 'Pessoal > Roupas', 'Pessoal > Cigarro', 'Pessoal > Cuidados pessoais',
@@ -1532,7 +1579,7 @@ const PLANO_MAP = {
   'd|ASSINATURAS|OUTROS': P + 'Assinaturas e serviços > Assinaturas',
   'd|ALIMENTACAO|ALMOCO': P + 'Alimentação > Restaurante / almoço', 'd|ALIMENTACAO|LANCHE': P + 'Alimentação > Lanches e padaria',
   'd|ALIMENTACAO|MERCADO': P + 'Alimentação > Mercado', 'd|ALIMENTACAO|OUTROS': P + 'Alimentação > Outros',
-  'd|CARRO|COMBUSTIVEL': P + 'Veículos > Combustível', 'd|CARRO|ESTACIONAMENTO': P + 'Veículos > Estacionamento e pedágio',
+  'd|CARRO|COMBUSTIVEL': P + 'Veículos > Outros', 'd|CARRO|ESTACIONAMENTO': P + 'Veículos > Estacionamento e pedágio',
   'd|CARRO|FRONTIER': P + 'Veículos > Frontier > Outros', 'd|CARRO|TRAILBLAZER': P + 'Veículos > Trailblazer > Outros',
   'd|CARRO|MANUTENCAO': P + 'Veículos > Outros', 'd|CARRO|MOTO TORNADO': P + 'Veículos > Moto Tornado', 'd|CARRO|OUTROS': P + 'Veículos > Outros',
   'd|CARTOES DE CREDITO|ESTORNOS': P + 'Outras despesas', 'd|CARTOES DE CREDITO|OUTROS': P + 'Financeiro > Tarifas e anuidades',
@@ -1556,7 +1603,7 @@ const PLANO_MAP = {
   'r|SALARIO|OUTROS': P + 'Receitas > Salário / pró-labore', 'r|SERVICOS|OUTROS': P + 'Receitas > Serviços prestados', 'r|VENDAS|OUTROS': P + 'Receitas > Vendas',
   // categorias padrão do app
   alimentacao: P + 'Alimentação > Restaurante / almoço', mercado: P + 'Alimentação > Mercado', transporte: P + 'Veículos > Uber / apps',
-  combustivel: P + 'Veículos > Combustível', moradia: P + 'Moradia > Outros', contas: P + 'Moradia > Contas fixas (luz, água, internet)',
+  combustivel: P + 'Veículos > Outros', moradia: P + 'Moradia > Outros', contas: P + 'Moradia > Contas fixas (luz, água, internet)',
   saude: P + 'Saúde > Outros', educacao: P + 'Filhos > Escola', lazer: P + 'Lazer > Passeios e eventos', compras: P + 'Pessoal > Roupas',
   assinaturas: P + 'Assinaturas e serviços > Assinaturas', taxas: P + 'Financeiro > Tarifas e anuidades', 'outros-d': P + 'Outras despesas',
   salario: P + 'Receitas > Salário / pró-labore', vendas: P + 'Receitas > Vendas', 'outros-r': P + 'Receitas > Outras',
@@ -1578,6 +1625,17 @@ function planPreview(){
   }
   return { moves, keep };
 }
+// tira regras e fornecedores aprendidos que apontam para a categoria (os lançamentos continuam nela)
+function dropAuto(id){
+  S.rules = S.rules.filter(r => r.categoryId !== id);
+  for (const m of [S.learned, S.hints]) for (const k in m) if (m[k] === id) delete m[k];
+}
+// quem aplicou o plano antes de o combustível genérico sair: leva para "Veículos › Outros" e para de classificar posto sozinho
+function fixGenericFuel(){
+  const id = planId('d', 'Próprio > Veículos > Combustível'), to = planId('d', 'Próprio > Veículos > Outros');
+  if (!cat(id) || !cat(to)) return;
+  dropAuto(id); mergeCat(id, to); reapplyPending(); save();
+}
 function applyPlan(){
   const done = undoable();
   const oldBud = { ...S.prefs.budgets }, budTo = {};
@@ -1589,6 +1647,7 @@ function applyPlan(){
   }
   // 2. junta as categorias atuais nas contas do plano (lançamentos, regras e o que o app aprendeu vão junto)
   const { moves } = planPreview(); let nTx = 0;
+  for (const { c } of moves) if (c.id === 'combustivel' || (plain(c.group || '') === 'CARRO' && plain(c.name) === 'COMBUSTIVEL')) dropAuto(c.id);
   for (const { c, to } of moves){
     const kind = c.kind || 'despesa';
     let dest = cat(to) ? to : planId(kind[0], to);
@@ -1607,6 +1666,8 @@ function applyPlan(){
       if (hit){ t.categoryId = planId('d', hit[1][0] === '!' ? hit[1].slice(1) : `Próprio > Veículos > ${car} > ${hit[1]}`); nVeic++; }
     }
   }
+  // reaprende os fornecedores que mudaram de categoria na separação por veículo
+  relearn(new Set(S.transactions.filter(t => !t.generic && t.categoryId && catName(t.categoryId).includes('Veículos')).map(t => t.key)));
   // 4. orçamento: leva o limite do grupo antigo quando ele virou um grupo só
   let nBud = 0;
   for (const [g, m] of Object.entries(budTo)){ const ng = Object.entries(m).sort((a, b) => b[1] - a[1])[0][0];  /* vai para onde foi a maior parte dos lançamentos */ S.prefs.budgets[ng] = (S.prefs.budgets[ng] || 0) + oldBud[g]; delete S.prefs.budgets[g]; nBud++; }
@@ -2133,7 +2194,7 @@ function pendingGroups(month){
 }
 function txRow(t, placeholder){
   return `<tr><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(accName(t.accountId))}</div></td><td class="r num c-v ${amtCls(t.amount)}">${money(t.amount)}</td>
-    <td class="r">${t.suggestedId ? `<button class="chip" data-act="txaccept" data-id="${esc(t.id)}" data-cat="${esc(t.suggestedId)}">✓ ${esc(catName(t.suggestedId))}</button>` : ''}</td>
+    <td class="r">${t.suggestedId ? `<button class="chip" data-act="txaccept" data-id="${esc(t.id)}" data-cat="${esc(t.suggestedId)}" title="${esc(catName(t.suggestedId))}">✓ ${esc(shortCat(t.suggestedId))}</button>` : ''}${t.generic ? '' : altCats(t.key, t.suggestedId).map(id => ` <button class="chip alt" data-act="txaccept" data-id="${esc(t.id)}" data-cat="${esc(id)}" title="${esc(catName(id))}">${esc(shortCat(id))}</button>`).join('')}</td>
     <td class="r"><select data-act="tcat" data-id="${esc(t.id)}" data-amt="${t.amount}">${catOptions(null, t.amount, placeholder)}</select></td></tr>`;
 }
 function vPend(){
@@ -2166,7 +2227,8 @@ function vPend(){
             <div class="muted">${g.txs.length}× · ${fmtDate(first.date)}${g.txs.length > 1 ? ' a ' + fmtDate(last.date) : ''} · ${esc(accName(last.accountId))} · ex.: ${esc(last.desc)}</div></div>
           <div class="num ${amtCls(g.total)}" style="font-weight:600">${money(g.total)}</div>
           <div class="g-act">
-            ${g.suggestedId ? `<button class="chip" data-act="accept" data-key="${esc(g.key)}" data-cat="${esc(g.suggestedId)}" title="Sugestão pelo seu histórico">✓ ${esc(catName(g.suggestedId))}</button>` : ''}
+            ${g.suggestedId ? `<button class="chip" data-act="accept" data-key="${esc(g.key)}" data-cat="${esc(g.suggestedId)}" title="Sugestão pelo seu histórico: ${esc(catName(g.suggestedId))}">✓ ${esc(shortCat(g.suggestedId))}</button>` : ''}
+            ${g.txs.length === 1 ? altCats(g.key, g.suggestedId).map(id => `<button class="chip alt" data-act="accept" data-key="${esc(g.key)}" data-cat="${esc(id)}" title="${esc(catName(id))}">${esc(shortCat(id))}</button>`).join('') : ''}
             <select data-act="gcat" data-key="${esc(g.key)}" data-amt="${g.total}">${catOptions(null, g.total)}</select>
           </div>
         </div>
@@ -2617,6 +2679,7 @@ addEventListener('drop', e => {
 });
 
 syncTrack();
+fixGenericFuel();
 render();
 if (SY.meta.on){ setSyncStatus('busy'); syncNow(); }
 setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 60000);
