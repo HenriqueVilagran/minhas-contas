@@ -158,6 +158,8 @@ select:focus,input:focus{outline:2px solid color-mix(in srgb,var(--accent) 45%,t
 .fill{height:10px;background:var(--s1);border-radius:99px;min-width:3px}
 .fill.pend{background:repeating-linear-gradient(45deg,var(--text-3) 0 2px,transparent 2px 5px)}
 .catrow .val{text-align:right;min-width:140px}
+.plan-map td{padding:4px 8px 4px 0;font-size:13px}
+.plan summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:13.5px}
 .budget-empty{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 18px}
 .budrow{display:grid;grid-template-columns:minmax(120px,190px) 1fr auto;gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid var(--surface-3)}
 .budrow .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -228,6 +230,9 @@ dialog{border:1px solid var(--border);border-radius:18px;background:var(--surfac
 .pk-it .tag{margin-left:auto;font-size:11px}
 .pk-it.sp{color:var(--text-2)}
 .pk-it.nw{color:var(--accent);font-weight:600}
+.pk-dir .pk-n{margin-left:auto;color:var(--text-3);font-size:12px}
+.pk-dir .pk-chev{color:var(--text-3);font-size:18px;line-height:1}
+.pk-up{color:var(--accent);font-weight:600;position:sticky;top:0;background:var(--surface)}
 .pk-empty{padding:16px 10px;color:var(--text-2)}
 mark{background:color-mix(in srgb,var(--accent) 25%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 @media (max-width:640px){#catpick{margin:auto auto 0;width:100vw;max-width:100vw;border-radius:18px 18px 0 0;max-height:88vh}}
@@ -1101,11 +1106,17 @@ const catName = id => { const c = cat(id); return c ? (c.group ? c.group + ' ›
 const SEP = ' › ';
 const splitPath = s => String(s || '').split(/\s*[›>]\s*/).map(x => x.trim()).filter(Boolean);
 const topOf = c => c.group ? splitPath(c.group)[0] : c.name;
-const groupName = id => { const c = cat(id); return c ? topOf(c) : 'A classificar'; };
+// centros de custo: primeiro nível do plano. Dentro deles, o Resumo e o orçamento agrupam pelo 2º nível.
+const CC = { pessoal: 'Próprio', agro: 'Agrop Ganadero', trabalho: 'Agrosilagem' };
+const CC_NAMES = Object.values(CC);
+const isCC = name => CC_NAMES.includes(name);
+function reportGroup(c){ const parts = [...splitPath(c.group), c.name]; return isCC(parts[0]) ? parts.slice(0, 2).join(SEP) : parts[0]; }
+const groupName = id => { const c = cat(id); return c ? reportGroup(c) : 'A classificar'; };
 // área (Pessoal / Agro / Trabalho) é definida por grupo
-const AREAS = { pessoal: 'Pessoal', agro: 'Agro', trabalho: 'Trabalho' };
-const areaOf = id => id ? (S.areas[groupName(id)] || 'pessoal') : 'pessoal';
-const hasAreas = () => Object.values(S.areas).some(a => a && a !== 'pessoal');
+const AREAS = CC;
+const areaOfTop = top => Object.keys(CC).find(k => CC[k] === top) || S.areas[top] || 'pessoal';
+const areaOf = id => { const c = id && cat(id); return c ? areaOfTop(topOf(c)) : 'pessoal'; };
+const hasAreas = () => Object.values(S.areas).some(a => a && a !== 'pessoal') || S.categories.some(c => isCC(topOf(c)));
 const inArea = t => UI.area === 'tudo' || !hasAreas() || areaOf(t.categoryId) === UI.area;
 const accName = id => (S.accounts[id] || {}).name || 'Conta';
 const title = key => key.slice(2).toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
@@ -1480,8 +1491,145 @@ function bulkSetCat(ids, to){
   return n;
 }
 
+// ==PLANO== plano de contas por centro de custo. [tipo, caminho]; d = despesa, r = receita, n = não conta no resumo
+const VEIC = ['Combustível', 'Manutenção', 'Consórcio / financiamento', 'IPVA, seguro e multas', 'Outros'];
+const PLANO = [
+  ...['Rebanho > Compra de animais', 'Rebanho > Ração e insumos', 'Rebanho > Remédios e vacinas', 'Lavoura > Sementes', 'Lavoura > Adubos e defensivos',
+      'Máquinas > Compra e parcelas', 'Máquinas > Manutenção', 'Máquinas > Combustível', 'Operação > Frete', 'Operação > Serviços de terceiros', 'Operação > Viagens', 'Operação > Outros'].map(x => ['d', 'Agrop Ganadero > ' + x]),
+  ...['Arrendamento', 'Venda de animais', 'Outras'].map(x => ['r', 'Agrop Ganadero > Receitas > ' + x]),
+  ['n', 'Agrop Ganadero > Aporte / retirada'],
+  ...['Viagens a trabalho', 'Peças e ferramentas', 'Mercado / alimentação da equipe', 'Outros'].map(x => ['d', 'Agrosilagem > ' + x]),
+  ...['Comissões', 'Reembolsos', 'Outras'].map(x => ['r', 'Agrosilagem > Receitas > ' + x]),
+  ['n', 'Agrosilagem > Aporte / retirada'],
+  ...['Moradia > Financiamento imobiliário', 'Moradia > Consórcio do terreno', 'Moradia > Contas fixas (luz, água, internet)', 'Moradia > IPTU', 'Moradia > Faxineira',
+      'Moradia > Manutenção e reformas', 'Moradia > Móveis e utensílios', 'Moradia > Outros',
+      'Alimentação > Mercado', 'Alimentação > Restaurante / almoço', 'Alimentação > Lanches e padaria', 'Alimentação > Delivery', 'Alimentação > Outros',
+      ...VEIC.map(x => 'Veículos > Frontier > ' + x), ...VEIC.map(x => 'Veículos > Trailblazer > ' + x),
+      'Veículos > Moto Tornado', 'Veículos > Combustível', 'Veículos > Estacionamento e pedágio', 'Veículos > Uber / apps', 'Veículos > Outros',
+      'Filhos > Escola', 'Filhos > Natação e atividades', 'Filhos > Roupas', 'Filhos > Outros',
+      'Saúde > Consultas', 'Saúde > Exames', 'Saúde > Remédios', 'Saúde > Academia', 'Saúde > Outros',
+      'Família > Presentes', 'Família > Ajuda a familiares', 'Pessoal > Roupas', 'Pessoal > Cigarro', 'Pessoal > Cuidados pessoais',
+      'Lazer > Viagens', 'Lazer > Padel', 'Lazer > Passeios e eventos', 'Pets > Ração', 'Pets > Veterinário', 'Pets > Outros',
+      'Assinaturas e serviços > Assinaturas', 'Assinaturas e serviços > Consertos',
+      'Financeiro > Juros do cheque especial', 'Financeiro > Tarifas e anuidades', 'Financeiro > Empréstimos', 'Financeiro > Impostos', 'Financeiro > Outros',
+      'Outras despesas'].map(x => ['d', 'Próprio > ' + x]),
+  ...['Salário / pró-labore', 'Rendimentos', 'Rendimentos de aplicações', 'Vendas', 'Serviços prestados', 'Reembolsos', 'Outras'].map(x => ['r', 'Próprio > Receitas > ' + x]),
+  ['n', 'Próprio > Aporte / retirada'],
+];
+const planId = (k, path) => 'pc:' + k + ':' + plain(path).toLowerCase().replace(/ /g, '-');
+// categorias atuais → plano. Chave: tipo|GRUPO|NOME (como vieram do Minhas Finanças) ou o id das categorias padrão.
+const G = 'Agrop Ganadero > ', A = 'Agrosilagem > ', P = 'Próprio > ';
+const PLANO_MAP = {
+  'd|AGROP GANADERO|COMBUSTIVEL': G + 'Máquinas > Combustível', 'd|AGROP GANADERO|COMPRA DE ANIMAIS': G + 'Rebanho > Compra de animais',
+  'd|AGROP GANADERO|DESPESAS DE VIAGEM': G + 'Operação > Viagens', 'd|AGROP GANADERO|FRETE': G + 'Operação > Frete',
+  'd|AGROP GANADERO|INSUMOS RACAO': G + 'Rebanho > Ração e insumos', 'd|AGROP GANADERO|MAQUINAS E IMPLEMENTOS': G + 'Máquinas > Compra e parcelas',
+  'd|AGROP GANADERO|MANUTENCAO': G + 'Máquinas > Manutenção', 'd|AGROP GANADERO|REMEDIOS E VACINAS ANIMAIS': G + 'Rebanho > Remédios e vacinas',
+  'd|AGROP GANADERO|SEMENTES': G + 'Lavoura > Sementes', 'd|AGROP GANADERO|SERVICOS DE TERCEIROS': G + 'Operação > Serviços de terceiros',
+  'd|AGROP GANADERO|OUTROS': G + 'Operação > Outros', 'r|AGROP GANADERO|DEV ARRENDAMENTO': G + 'Receitas > Arrendamento', 'r|AGROP GANADERO|OUTROS': G + 'Receitas > Outras',
+  'd|DESPESA AGROSILAGEM|MERCADO AGROSILAGEM': A + 'Mercado / alimentação da equipe', 'd|DESPESA AGROSILAGEM|OUTROS': A + 'Outros',
+  'd|DESPESA AGROSILAGEM|PECAS E OU FERRAMENTAS': A + 'Peças e ferramentas', 'd|DESPESA AGROSILAGEM|VIAGEM TRABALHO': A + 'Viagens a trabalho',
+  'r|COMISSAO|OUTROS': A + 'Receitas > Comissões', 'r|REEMBOLSO DESPESAS|DESPESAS VIAGEM': A + 'Receitas > Reembolsos', 'r|REEMBOLSO DESPESAS|OUTROS': A + 'Receitas > Reembolsos',
+  'd|ASSINATURAS|OUTROS': P + 'Assinaturas e serviços > Assinaturas',
+  'd|ALIMENTACAO|ALMOCO': P + 'Alimentação > Restaurante / almoço', 'd|ALIMENTACAO|LANCHE': P + 'Alimentação > Lanches e padaria',
+  'd|ALIMENTACAO|MERCADO': P + 'Alimentação > Mercado', 'd|ALIMENTACAO|OUTROS': P + 'Alimentação > Outros',
+  'd|CARRO|COMBUSTIVEL': P + 'Veículos > Combustível', 'd|CARRO|ESTACIONAMENTO': P + 'Veículos > Estacionamento e pedágio',
+  'd|CARRO|FRONTIER': P + 'Veículos > Frontier > Outros', 'd|CARRO|TRAILBLAZER': P + 'Veículos > Trailblazer > Outros',
+  'd|CARRO|MANUTENCAO': P + 'Veículos > Outros', 'd|CARRO|MOTO TORNADO': P + 'Veículos > Moto Tornado', 'd|CARRO|OUTROS': P + 'Veículos > Outros',
+  'd|CARTOES DE CREDITO|ESTORNOS': P + 'Outras despesas', 'd|CARTOES DE CREDITO|OUTROS': P + 'Financeiro > Tarifas e anuidades',
+  'd|EDUCACAO|ESCOLINHA CRIANCAS': P + 'Filhos > Escola', 'd|EDUCACAO|NATACAO CRIANCAS': P + 'Filhos > Natação e atividades', 'd|EDUCACAO|OUTROS': P + 'Filhos > Escola',
+  'd|FAMILIA|FILHOS': P + 'Filhos > Outros', 'd|FAMILIA|OUTROS': P + 'Família > Ajuda a familiares', 'd|FAMILIA|PRESENTES': P + 'Família > Presentes',
+  'd|LAZER|ARRANCA PISCINA': P + 'Lazer > Passeios e eventos', 'd|LAZER|CIGARRO': P + 'Pessoal > Cigarro', 'd|LAZER|OUTROS': P + 'Lazer > Passeios e eventos',
+  'd|LAZER|PADEL': P + 'Lazer > Padel', 'd|LAZER|VIAGENS': P + 'Lazer > Viagens',
+  'd|MORADIA|FAXINEIRA': P + 'Moradia > Faxineira', 'd|MORADIA|FINANCIAMENTO IMOBILIARIO': P + 'Moradia > Financiamento imobiliário',
+  'd|MORADIA|FIXAS': P + 'Moradia > Contas fixas (luz, água, internet)', 'd|MORADIA|IMPOSTO IPTU': P + 'Moradia > IPTU',
+  'd|MORADIA|MANUTENCAO': P + 'Moradia > Manutenção e reformas', 'd|MORADIA|MERCADO': P + 'Alimentação > Mercado',
+  'd|MORADIA|MOVEIS': P + 'Moradia > Móveis e utensílios', 'd|MORADIA|OUTROS': P + 'Moradia > Outros',
+  'd|OPERACOES BANCARIAS|CONSORCIO TERRENO': P + 'Moradia > Consórcio do terreno', 'd|OPERACOES BANCARIAS|JUROS CONTA CORRENTE': P + 'Financeiro > Juros do cheque especial',
+  'd|OPERACOES BANCARIAS|OUTROS': P + 'Financeiro > Tarifas e anuidades',
+  'd|PAGAMENTOS|EMPRESTIMO': P + 'Financeiro > Empréstimos', 'd|PAGAMENTOS|IMPOSTOS': P + 'Financeiro > Impostos', 'd|PAGAMENTOS|OUTROS': P + 'Financeiro > Outros',
+  'd|PETS|OUTROS': P + 'Pets > Outros', 'd|PETS|RACAO': P + 'Pets > Ração', 'd|PETS|VETERINARIO': P + 'Pets > Veterinário',
+  'd|SAUDE|ACADEMIA': P + 'Saúde > Academia', 'd|SAUDE|CONSULTA': P + 'Saúde > Consultas', 'd|SAUDE|EXAMES': P + 'Saúde > Exames',
+  'd|SAUDE|OUTROS': P + 'Saúde > Outros', 'd|SAUDE|REMEDIOS': P + 'Saúde > Remédios',
+  'd|SERVICOS|CONSERTO ELETRONICOS': P + 'Assinaturas e serviços > Consertos', 'd|TRANSPORTE|OUTROS': P + 'Veículos > Uber / apps',
+  'd|VESTUARIO|BLUSAS': P + 'Pessoal > Roupas', 'd|VESTUARIO|CRIANCAS': P + 'Filhos > Roupas', 'd|VESTUARIO|OUTROS': P + 'Pessoal > Roupas',
+  'r|RENDIMENTOS|APLICACAO FINACEIRA': P + 'Receitas > Rendimentos de aplicações', 'r|RENDIMENTOS|OUTROS': P + 'Receitas > Rendimentos',
+  'r|SALARIO|OUTROS': P + 'Receitas > Salário / pró-labore', 'r|SERVICOS|OUTROS': P + 'Receitas > Serviços prestados', 'r|VENDAS|OUTROS': P + 'Receitas > Vendas',
+  // categorias padrão do app
+  alimentacao: P + 'Alimentação > Restaurante / almoço', mercado: P + 'Alimentação > Mercado', transporte: P + 'Veículos > Uber / apps',
+  combustivel: P + 'Veículos > Combustível', moradia: P + 'Moradia > Outros', contas: P + 'Moradia > Contas fixas (luz, água, internet)',
+  saude: P + 'Saúde > Outros', educacao: P + 'Filhos > Escola', lazer: P + 'Lazer > Passeios e eventos', compras: P + 'Pessoal > Roupas',
+  assinaturas: P + 'Assinaturas e serviços > Assinaturas', taxas: P + 'Financeiro > Tarifas e anuidades', 'outros-d': P + 'Outras despesas',
+  salario: P + 'Receitas > Salário / pró-labore', vendas: P + 'Receitas > Vendas', 'outros-r': P + 'Receitas > Outras',
+};
+const PLANO_NEUTRO = { 'n|CARTOES DE CREDITO|ADIANTAMENTO FATURA': 'fatura', 'd|CARTOES DE CREDITO|ADIANTAMENTO FATURA': 'fatura' };
+// lançamentos que estavam só em "Frontier"/"Trailblazer": o detalhe sai da descrição
+const VEIC_KW = [[/ESTACIONAMENTO|PARKING|PEDAGIO|SEM PARAR|FLANELINHA/, '!Próprio > Veículos > Estacionamento e pedágio'], [/\bOLEO\b/, 'Manutenção'], [/CONSORCIO|FINANCIAMENTO/, 'Consórcio / financiamento'], [/IPVA|LICENCIAMENTO|CRLV|MULTA|SEGURO|DETRAN/, 'IPVA, seguro e multas'],
+  [/COMBUST|DIESEL|GASOLINA|ETANOL|\bPOSTOS?\b|ABASTEC/, 'Combustível'],
+  [/OFICINA|PECA|PINTURA|INJETO|AR CONDICIONADO|LAVAGEM|RADIADOR|AUTOGLASS|VIDRO|ELETRICA|RETENTOR|DEMOLIDORA|MECANIC|PNEU|AUTOMOTIVA|REVISAO|FUNILARIA|BORRACHARIA|FAROL|PARACHOQUE|HIGIENIZACAO|CRUZETA|TURBINA|TURNBINA|LAMPADA|AUTO SOM|ARIEL FERNANDO|ARIEL TELLES|FERRO VELHO|MOTOR|EMBREAGEM|FREIO|AMORTECEDOR|BATERIA/, 'Manutenção']];
+const planPathOf = c => { const k = (c.kind || 'despesa')[0]; return PLANO_MAP[c.id] || PLANO_MAP[k + '|' + plain(c.group || '') + '|' + plain(c.name)] || null; };
+function planPreview(){
+  const moves = [], keep = [];
+  for (const c of S.categories){
+    if (c.id.startsWith('pc:')) continue;
+    const k = (c.kind || 'despesa')[0], nt = PLANO_NEUTRO[k + '|' + plain(c.group || '') + '|' + plain(c.name)];
+    const to = nt ? (cat(nt) ? nt : null) : planPathOf(c);
+    const n = S.transactions.filter(t => t.categoryId === c.id).length;
+    if (to) moves.push({ c, to, n }); else keep.push({ c, n });
+  }
+  return { moves, keep };
+}
+function applyPlan(){
+  const done = undoable();
+  const oldBud = { ...S.prefs.budgets }, budTo = {};
+  // 1. cria as contas do plano (id fixo: os dois aparelhos criam as mesmas)
+  for (const [k, path] of PLANO){
+    const id = planId(k, path); if (cat(id)) continue;
+    const parts = splitPath(path), name = parts.pop();
+    S.categories.push({ id, group: parts.join(SEP), name, kind: { d: 'despesa', r: 'receita', n: 'neutro' }[k] });
+  }
+  // 2. junta as categorias atuais nas contas do plano (lançamentos, regras e o que o app aprendeu vão junto)
+  const { moves } = planPreview(); let nTx = 0;
+  for (const { c, to } of moves){
+    const kind = c.kind || 'despesa';
+    let dest = cat(to) ? to : planId(kind[0], to);
+    if (!cat(dest)) dest = planId(kind === 'receita' ? 'r' : 'd', to);
+    if (!cat(dest)) continue;
+    const top = topOf(c); if (oldBud[top] != null){ const m = budTo[top] ||= {}, rg = reportGroup(cat(dest)); m[rg] = (m[rg] || 0) + S.transactions.filter(t => t.categoryId === c.id).length + 0.001; }
+    nTx += mergeCat(c.id, dest);
+  }
+  // 3. detalha Frontier e Trailblazer pela descrição
+  let nVeic = 0;
+  for (const car of ['Frontier', 'Trailblazer']){
+    const from = planId('d', `Próprio > Veículos > ${car} > Outros`);
+    for (const t of S.transactions) if (t.categoryId === from){
+      const d = plain(t.desc + ' ' + (t.memo || '') + ' ' + (t.bankDesc || ''));
+      const hit = VEIC_KW.find(([re]) => re.test(d));
+      if (hit){ t.categoryId = planId('d', hit[1][0] === '!' ? hit[1].slice(1) : `Próprio > Veículos > ${car} > ${hit[1]}`); nVeic++; }
+    }
+  }
+  // 4. orçamento: leva o limite do grupo antigo quando ele virou um grupo só
+  let nBud = 0;
+  for (const [g, m] of Object.entries(budTo)){ const ng = Object.entries(m).sort((a, b) => b[1] - a[1])[0][0];  /* vai para onde foi a maior parte dos lançamentos */ S.prefs.budgets[ng] = (S.prefs.budgets[ng] || 0) + oldBud[g]; delete S.prefs.budgets[g]; nBud++; }
+  S.prefs.plano = 1;
+  reapplyPending(); save(); UI.area = 'tudo'; render();
+  done(`Plano aplicado: ${moves.length} categoria(s) movidas (${nTx} lançamentos)${nVeic ? `, ${nVeic} lançamento(s) de veículo detalhados` : ''}${nBud ? `, ${nBud} limite(s) de orçamento levados` : ''}.`);
+}
+function vPlano(){
+  if (S.prefs.plano) {
+    const left = S.categories.filter(c => !c.id.startsWith('pc:') && !['transf', 'fatura', 'invest'].includes(c.id) && !c.weak && !isCC(topOf(c)));
+    return left.length ? `<div class="card"><h2>Categorias fora do plano (${left.length})</h2><p class="hint">Estas não tinham lugar óbvio no plano novo. Use <b>Juntar em…</b> para levar cada uma para a conta certa.</p>
+      <table>${left.map(c => `<tr><td>${esc(catName(c.id))}</td><td class="r muted num">${S.transactions.filter(t => t.categoryId === c.id).length} lanç.</td><td style="width:1%"><select data-act="catmerge" data-id="${esc(c.id)}" data-amt="${c.kind === 'receita' ? 1 : -1}">${catOptions(null, c.kind === 'receita' ? 1 : -1, 'Juntar em…')}</select></td></tr>`).join('')}</table></div>` : '';
+  }
+  const { moves, keep } = planPreview();
+  return `<div class="card plan"><div class="card-head"><h2>Plano de contas por centro de custo</h2></div>
+    <p>Organiza tudo em <b>${CC_NAMES.join('</b>, <b>')}</b>, cada um com despesas, receitas e uma conta de <b>Aporte / retirada</b> (dinheiro que passa de um centro para outro, sem contar como gasto).</p>
+    <p class="hint">${moves.length} categoria(s) atuais serão movidas para o plano, com todos os lançamentos, regras e o que o app aprendeu. Os lançamentos que estão só em "Frontier" ou "Trailblazer" são detalhados pela descrição (combustível, manutenção, consórcio, IPVA). ${keep.length} categoria(s) ficam como estão para você decidir depois. Dá para desfazer logo após aplicar.</p>
+    <details><summary>Ver o que vai para onde</summary><table class="plan-map">${moves.map(m => `<tr><td>${esc(catName(m.c.id))}</td><td class="muted">→</td><td>${esc(typeof m.to === 'string' && cat(m.to) ? catName(m.to) : splitPath(m.to).join(SEP))}</td><td class="r muted num">${m.n}</td></tr>`).join('')}
+      ${keep.map(k => `<tr><td>${esc(catName(k.c.id))}</td><td class="muted">→</td><td class="muted">fica como está</td><td class="r muted num">${k.n}</td></tr>`).join('')}</table></details>
+    <div class="row" style="margin-top:12px"><button class="btn primary" data-act="plano">Aplicar plano de contas</button></div></div>`;
+}
 function newCategory(amount){
-  const name = (prompt('Nome da nova categoria. Use › ou > para os níveis, ex.: Veículos > Frontier > Combustível', PK.q || '') || '').trim();
+  const name = (prompt('Nome da nova categoria. Use › ou > para os níveis, ex.: Próprio > Veículos > Frontier > Combustível', PK.q || (PK.path.length ? PK.path.join(' > ') + ' > ' : '')) || '').trim();
   if (!name) return null;
   const parts = splitPath(name); if (!parts.length) return null;
   const id = 'c' + Date.now().toString(36), leaf = parts.pop();
@@ -1820,12 +1968,12 @@ function vResumo(){
     : Math.abs(v - p) < 1 ? 'igual a ' + monthLabel(prevM) : `<span class="${v > p ? 'neg' : 'pos'}">${v > p ? '▲' : '▼'} ${money(Math.abs(v - p))}</span>`;
   const catRows = rows.map(([g, v]) => {
     const open = UI.openG.has(g), subs = Object.entries(v.subs).sort((a, b) => b[1] - a[1]);
-    const canOpen = g !== '__pend' && (subs.length > 1 || (cat(subs[0][0]) || {}).group);
+    const canOpen = g !== '__pend' && (subs.length > 1 || splitPath(catName(subs[0][0])).length > splitPath(g).length);
     return `<div class="catrow">
-      <div class="name">${g === '__pend' ? `<button class="link" data-act="goto" data-tab="pend" data-pm="${m}">A classificar →</button>` : canOpen ? `<button class="link" data-act="gopen" data-g="${esc(g)}" style="font-weight:500">${open ? '▾' : '▸'} ${esc(g)}</button>` : esc(g)}</div>
+      <div class="name">${g === '__pend' ? `<button class="link" data-act="goto" data-tab="pend" data-pm="${m}">A classificar →</button>` : canOpen ? `<button class="link" data-act="gopen" data-g="${esc(g)}" style="font-weight:500">${open ? '▾' : '▸'} ${esc(gLabel(g))}</button>` : esc(gLabel(g))}</div>
       <div class="track"><div class="fill${g === '__pend' ? ' pend' : ''}" style="width:${(Math.max(0, v.total) / max * 100).toFixed(1)}%"></div></div>
       <div class="val"><span class="num" style="font-weight:600">${money(v.total)}</span> <span class="pct">${desp ? Math.round(v.total / desp * 100) : 0}%</span><div class="muted">${delta(v.total, (prev[g] || {}).total)}</div></div>
-    </div>` + (open ? subs.map(([s, sv]) => `<div class="catrow sub"><div class="name muted">${esc(splitPath(catName(s)).slice(1).join(SEP) || (cat(s) || {}).name || s)}</div><div class="track"><div class="fill" style="width:${(Math.max(0, sv) / max * 100).toFixed(1)}%"></div></div><div class="val num muted">${money(sv)}</div></div>`).join('') : '');
+    </div>` + (open ? subs.map(([s, sv]) => `<div class="catrow sub"><div class="name muted">${esc(splitPath(catName(s)).slice(splitPath(g).length).join(SEP) || (cat(s) || {}).name || s)}</div><div class="track"><div class="fill" style="width:${(Math.max(0, sv) / max * 100).toFixed(1)}%"></div></div><div class="val num muted">${money(sv)}</div></div>`).join('') : '');
   }).join('') || '<p class="muted">Nenhuma despesa neste mês.</p>';
   const top = inM.filter(t => t.amount < 0 && !isNeutral(t)).sort((a, b) => a.amount - b.amount).slice(0, 7);
   const i = ms.indexOf(m);
@@ -1859,8 +2007,9 @@ function vResumo(){
     <div class="card"><div class="card-head"><h2>Entradas e saídas mês a mês</h2></div>${trendChart(ms, m)}</div>`;
 }
 // ==ORÇAMENTO== limite mensal por grupo de despesa (as linhas de "Para onde foi o dinheiro")
-const inAreaG = g => UI.area === 'tudo' || !hasAreas() || (S.areas[g] || 'pessoal') === UI.area;
-function expenseGroups(){ return [...new Set(S.categories.filter(c => c.kind === 'despesa').map(topOf))].filter(inAreaG).sort((a, b) => a.localeCompare(b, 'pt')); }
+const gLabel = g => { const p = splitPath(g); return p.length > 1 && isCC(p[0]) && UI.area !== 'tudo' ? p.slice(1).join(SEP) : g; };
+const inAreaG = g => UI.area === 'tudo' || !hasAreas() || areaOfTop(splitPath(g)[0]) === UI.area;
+function expenseGroups(){ return [...new Set(S.categories.filter(c => c.kind === 'despesa').map(reportGroup))].filter(inAreaG).sort((a, b) => a.localeCompare(b, 'pt')); }
 function budgetAvg(ms, m, byGroup){
   const i = ms.indexOf(m), prev = ms.slice(i + 1, i + 4).map(byGroup), avg = {};
   if (!prev.length) return avg;
@@ -1868,7 +2017,7 @@ function budgetAvg(ms, m, byGroup){
   return avg;
 }
 function vBudget(m, ms, byGroup, cur){
-  const set = Object.entries(S.prefs.budgets).filter(([g, v]) => v > 0 && inAreaG(g) && S.categories.some(c => topOf(c) === g));
+  const set = Object.entries(S.prefs.budgets).filter(([g, v]) => v > 0 && inAreaG(g) && S.categories.some(c => reportGroup(c) === g));
   if (!set.length && !UI.budEdit) return `<div class="card budget-empty"><div><b>Orçamento</b> <span class="muted">Defina quanto quer gastar por mês em cada categoria e acompanhe aqui o quanto falta.</span></div><button class="btn small" data-act="budedit">Definir limites</button></div>`;
   const avg = budgetAvg(ms, m, byGroup);
   if (UI.budEdit){
@@ -1876,7 +2025,7 @@ function vBudget(m, ms, byGroup, cur){
     return `<div class="card"><div class="card-head"><h2>Limites por mês</h2><span class="more"><button class="btn small primary" data-act="budedit">Pronto</button></span></div>
       <p class="hint">Deixe em branco o que não quer acompanhar. A média é dos 3 meses antes de ${monthLabel(m)}. O limite vale para todos os meses.</p>
       ${nAvg ? `<button class="btn small" data-act="budavg" style="margin-bottom:10px">Preencher os vazios com a média (${nAvg})</button>` : ''}
-      <div class="budedit">${gs.map(g => `<label><span>${esc(g)}</span><span class="muted num">média ${money(avg[g] || 0)}</span>
+      <div class="budedit">${gs.map(g => `<label><span>${esc(gLabel(g))}</span><span class="muted num">média ${money(avg[g] || 0)}</span>
         <input type="text" inputmode="decimal" data-act="budset" data-g="${esc(g)}" value="${S.prefs.budgets[g] > 0 ? String(S.prefs.budgets[g]).replace('.', ',') : ''}" placeholder="sem limite"></label>`).join('')}</div>
     </div>`;
   }
@@ -1890,7 +2039,7 @@ function vBudget(m, ms, byGroup, cur){
       const over = sp > lim + 0.005, ahead = !over && isNow && sp > lim * frac * 1.1 + 1;
       const st = over ? `<span class="neg">passou ${money(sp - lim)}</span>` : lim - sp < 0.5 ? '<span class="warnc">chegou no limite</span>' : ahead ? `<span class="warnc">falta ${money(lim - sp)}, acima do ritmo</span>` : `<span class="pos">falta ${money(lim - sp)}</span>`;
       return `<div class="budrow">
-        <div class="name">${esc(g)}</div>
+        <div class="name">${esc(gLabel(g))}</div>
         <div class="track bud">${isNow ? `<i class="pace" style="left:${(frac * 100).toFixed(1)}%" title="Hoje: ${Math.round(frac * 100)}% do mês"></i>` : ''}<div class="fill ${over ? 'over' : ahead ? 'ahead' : ''}" style="width:${Math.min(100, sp / lim * 100).toFixed(1)}%"></div></div>
         <div class="val"><span class="num" style="font-weight:600">${money(sp)}</span> <span class="muted num">de ${money(lim)}</span><div class="muted">${st}</div></div>
       </div>`;
@@ -2071,7 +2220,7 @@ function vCat(){
   const areaSel = (g, extra = '') => `<select data-act="grparea" data-g="${esc(g)}" title="Área" ${extra}>${Object.entries(AREAS).map(([k, l]) => `<option value="${k}"${(S.areas[g] || 'pessoal') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
   const catRow = c => `<tr>
       <td><input type="text" value="${esc(c.name)}" data-act="catname" data-id="${esc(c.id)}"></td>
-      ${c.group ? '' : `<td style="width:1%">${areaSel(c.name)}</td>`}
+      ${c.group || isCC(c.name) ? '' : `<td style="width:1%">${areaSel(c.name)}</td>`}
       <td style="width:1%"><select data-act="catkind" data-id="${esc(c.id)}">${Object.entries(kinds).map(([k, l]) => `<option value="${k}"${k === c.kind ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
       <td class="r muted num" style="width:1%" title="lançamentos · soma dos últimos 12 meses">${count[c.id] || 0} · ${money(Math.abs(sum[c.id] || 0))}</td>
       <td style="width:1%"><select data-act="catmerge" data-id="${esc(c.id)}" data-amt="${c.kind === 'receita' ? 1 : -1}" style="width:150px">${catOptions(null, c.kind === 'receita' ? 1 : -1, 'Juntar em…')}</select></td>
@@ -2084,14 +2233,14 @@ function vCat(){
     return `<h3>${{ despesa: 'Despesas', receita: 'Receitas', neutro: 'Não conta no resumo' }[k]}</h3>` + names.map(g => {
       const tot = groups[g].reduce((s, c) => s + Math.abs(sum[c.id] || 0), 0);
       return `<div class="cgrp"><div class="cgrp-h">${g
-          ? `<input type="text" value="${esc(g)}" data-act="grpname" data-g="${esc(g)}" title="Renomear o grupo (se usar o nome de um grupo que já existe, os dois viram um só)">${areaSel(g)}`
+          ? `<input type="text" value="${esc(g)}" data-act="grpname" data-g="${esc(g)}" title="Renomear o grupo (se usar o nome de um grupo que já existe, os dois viram um só)">${isCC(splitPath(g)[0]) ? '' : areaSel(g)}`
           : '<b style="flex:1">Sem grupo</b>'}<span class="muted num">${money(tot)} em 12 meses</span></div>
         <table>${groups[g].sort((a, b) => a.name.localeCompare(b.name, 'pt')).map(catRow).join('')}</table></div>`;
     }).join('');
   };
-  return `<div class="card"><div class="card-head"><h2>Categorias</h2><span class="more"><button class="btn small" data-act="catadd-toggle">+ Nova categoria</button></span></div>
+  return `${vPlano()}<div class="card"><div class="card-head"><h2>Categorias</h2><span class="more"><button class="btn small" data-act="catadd-toggle">+ Nova categoria</button></span></div>
       <p class="hint"><b>Juntar em…</b> move todos os lançamentos, previstos, regras e o que o app aprendeu para outra categoria, e apaga a antiga. Para mover uma subcategoria de grupo, junte-a numa categoria do grupo novo (ou crie uma com "+ Nova categoria…"). Renomear o grupo com o nome de outro grupo junta os dois.
-      A <b>área</b> (Pessoal, Agro, Trabalho) separa o Resumo. "Não conta no resumo" é para transferências entre suas contas, fatura e aplicações.</p>
+      O primeiro nível é o <b>centro de custo</b> (${CC_NAMES.join(', ')}), que separa o Resumo. Para criar níveis, use › ou > no nome do grupo (ex.: Próprio > Veículos > Frontier). "Não conta no resumo" é para transferências entre suas contas, fatura e aplicações.</p>
       <div class="row" id="catadd" hidden style="margin-bottom:10px"><input type="text" id="newgroup" placeholder="Grupo (ex.: Veículos > Frontier)" style="width:160px"><input type="text" id="newcat" placeholder="Nova categoria (ex.: Combustível)" style="flex:1"><select id="newkind">${Object.entries(kinds).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><button class="btn primary" data-act="catadd">Adicionar</button></div>
       ${['despesa', 'receita', 'neutro'].map(section).join('')}
     </div>
@@ -2166,12 +2315,12 @@ function render(){
 }
 // ==SELETOR== escolher categoria digitando, em vez da lista comprida do <select>.
 // Abre por cima de qualquer <select> de categoria; ao escolher, muda o valor dele e dispara o "change" de sempre.
-const PK = { sel: null, items: [], shown: [], hi: 0, q: '' };
+const PK = { sel: null, items: [], shown: [], hi: 0, q: '', path: [] };
 const RECENT_LS = 'financas.recentes';
 const recentIds = () => { try { return JSON.parse(localStorage.getItem(RECENT_LS)) || []; } catch (e) { return []; } };
 function isCatSelect(el){ return !!el && el.tagName === 'SELECT' && !el.disabled && [...el.options].some(o => o.value && cat(o.value)); }
 function openPicker(sel){
-  PK.sel = sel; PK.q = ''; PK.hi = 0;
+  PK.sel = sel; PK.q = ''; PK.hi = 0; PK.path = [];
   PK.items = [...sel.options].map(o => { const c = cat(o.value); const label = c ? catName(c.id) : o.textContent; return { v: o.value, label, kind: c ? c.kind : '', c: !!c, q: plain(label) }; });
   const d = $('#catpick');
   d.innerHTML = `<div class="pk-head"><input type="search" id="pkq" placeholder="Digite para buscar (ex.: comb, frontier)" autocomplete="off" enterkeyhint="done"><button class="btn icon" data-pk="x" aria-label="Fechar">✕</button></div><div class="pk-list" id="pklist"></div>`;
@@ -2180,7 +2329,8 @@ function openPicker(sel){
   q.addEventListener('input', () => { PK.q = q.value; PK.hi = 0; renderPicker(); });
   q.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); PK.hi = Math.max(0, Math.min(PK.shown.length - 1, PK.hi + (e.key === 'ArrowDown' ? 1 : -1))); renderPicker(true); }
-    else if (e.key === 'Enter'){ e.preventDefault(); if (PK.shown[PK.hi]) pickChoose(PK.shown[PK.hi].v); }
+    else if (e.key === 'Enter'){ e.preventDefault(); const it = PK.shown[PK.hi]; if (it && it.dir) pickDir(it.dir); else if (it) pickChoose(it.v); }
+    else if (e.key === 'Backspace' && !q.value && PK.path.length){ e.preventDefault(); PK.path.pop(); PK.hi = 0; renderPicker(); }
   });
   if (matchMedia('(hover: hover)').matches) q.focus();  // no celular não abre o teclado sozinho: dá para rolar ou tocar na busca
 }
@@ -2192,6 +2342,7 @@ function pathHtml(label, toks){
 function renderPicker(keepScroll){
   const toks = plain(PK.q).split(/\s+/).filter(Boolean), cur = PK.sel.value;
   const KL = { despesa: 'Despesas', receita: 'Receitas', neutro: 'Não conta no resumo' };
+  const dirRow = (it, i) => `<button class="pk-it pk-dir${i === PK.hi ? ' hi' : ''}" data-pk="dir" data-d="${esc(it.dir)}"><span><b>${esc(it.dir)}</b></span><span class="pk-n">${it.n}</span><span class="pk-chev">›</span></button>`;
   const row = (it, i, extra = '') => `<button class="pk-it${it.c ? '' : it.v === '__new' ? ' nw' : ' sp'}${i === PK.hi ? ' hi' : ''}" data-pk="v" data-v="${esc(it.v)}"><span>${it.c ? pathHtml(it.label, toks) : esc(it.label)}</span>${it.v === cur && it.c ? ' <span class="tag">atual</span>' : extra}</button>`;
   let h = '', shown = [];
   const add = (it, extra) => { h += row(it, shown.length, extra); shown.push(it); };
@@ -2203,17 +2354,32 @@ function renderPicker(keepScroll){
     if (!hits.length) h += `<div class="pk-empty">Nenhuma categoria com "${esc(PK.q)}".</div>`;
     const nw = PK.items.find(it => it.v === '__new'); if (nw) add({ ...nw, label: `+ Criar categoria "${PK.q.trim()}"…` });
   } else {
-    PK.items.filter(it => !it.c && it.v !== '__new' && !/^\s*—/.test(it.label)).forEach(it => add(it));
-    const rec = recentIds().map(id => cats.find(it => it.v === id)).filter(Boolean).slice(0, 6);
-    if (rec.length){ h += '<div class="pk-sec">Usadas por último</div>'; rec.forEach(it => add(it)); }
-    let lastK = null;
-    for (const it of cats){ if (it.kind !== lastK){ h += `<div class="pk-sec">${KL[it.kind] || ''}</div>`; lastK = it.kind; } add(it); }
+    const P = PK.path, at = P.length;
+    if (at){ h += `<button class="pk-it pk-up" data-pk="up"><span>‹ ${esc(P.join(SEP))}</span></button>`; }
+    else {
+      PK.items.filter(it => !it.c && it.v !== '__new' && !/^\s*—/.test(it.label)).forEach(it => add(it));
+      const rec = recentIds().map(id => cats.find(it => it.v === id)).filter(Boolean).slice(0, 6);
+      if (rec.length){ h += '<div class="pk-sec">Usadas por último</div>'; rec.forEach(it => add(it)); }
+      h += '<div class="pk-sec">Escolha o centro de custo ou a conta</div>';
+    }
+    // nós deste nível, na ordem da lista (despesas ou receitas primeiro, conforme o valor)
+    const nodes = new Map();
+    for (const it of cats){
+      const seg = splitPath(it.label); if (seg.length <= at || P.some((x, i) => seg[i] !== x)) continue;
+      if (seg.length === at + 1) nodes.set('leaf:' + it.v, { leaf: it });
+      else { const k = 'dir:' + seg[at]; const nd = nodes.get(k) || { dir: seg[at], n: 0 }; nd.n++; nodes.set(k, nd); }
+    }
+    for (const nd of nodes.values()){
+      if (nd.dir){ h += dirRow(nd, shown.length); shown.push(nd); }
+      else add({ ...nd.leaf, label: nd.leaf.label.split(SEP).pop() }, nd.leaf.kind !== 'despesa' ? ` <span class="tag">${KL[nd.leaf.kind]}</span>` : '');
+    }
     const nw = PK.items.find(it => it.v === '__new'); if (nw) add(nw);
   }
   PK.shown = shown;
   const L = $('#pklist'), top = L.scrollTop; L.innerHTML = h;
   if (keepScroll){ L.scrollTop = top; const el = L.querySelector('.hi'); if (el) el.scrollIntoView({ block: 'nearest' }); }
 }
+function pickDir(d){ PK.path.push(d); PK.hi = 0; renderPicker(); $('#pklist').scrollTop = 0; }
 function pickChoose(v){
   const sel = PK.sel; $('#catpick').close();
   if (cat(v)){ localStorage.setItem(RECENT_LS, JSON.stringify([v, ...recentIds().filter(x => x !== v)].slice(0, 8))); }
@@ -2225,6 +2391,8 @@ $('#catpick').addEventListener('click', e => {
   const b = e.target.closest('[data-pk]');
   if (e.target === $('#catpick') || (b && b.dataset.pk === 'x')) $('#catpick').close();
   else if (b && b.dataset.pk === 'v') pickChoose(b.dataset.v);
+  else if (b && b.dataset.pk === 'dir') pickDir(b.dataset.d);
+  else if (b && b.dataset.pk === 'up'){ PK.path.pop(); PK.hi = 0; renderPicker(); $('#pklist').scrollTop = 0; }
 });
 // intercepta a abertura da lista nativa: mouse, toque (sem ser rolagem) e teclado
 document.addEventListener('mousedown', e => { const s = e.target.closest && e.target.closest('select'); if (isCatSelect(s)){ e.preventDefault(); openPicker(s); } }, true);
@@ -2278,6 +2446,7 @@ main.addEventListener('click', e => {
   else if (a === 'attview'){ const it = S.transactions.find(x => x.id === id) || S.scheduled.find(x => x.id === id); if (it && it.att) openAttachments(it); }
   else if (a === 'area'){ UI.area = S.prefs.area = b.dataset.a; save(); render(); }
   else if (a === 'catadd-toggle'){ const r = $('#catadd'); r.hidden = !r.hidden; if (!r.hidden) $('#newgroup').focus(); }
+  else if (a === 'plano'){ if (confirm('Aplicar o plano de contas por centro de custo? Dá para desfazer logo em seguida.')) applyPlan(); }
   else if (a === 'budedit'){ UI.budEdit = !UI.budEdit; render(); }
   else if (a === 'budavg'){
     const ms = months(), m = UI.month || ms[0], i = ms.indexOf(m), prev = ms.slice(i + 1, i + 4);
