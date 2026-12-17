@@ -216,6 +216,21 @@ details summary{cursor:pointer;color:var(--accent);font-size:12.5px;margin-top:8
 
 /* formulário */
 dialog{border:1px solid var(--border);border-radius:18px;background:var(--surface);color:var(--text);padding:0;width:min(540px,94vw);box-shadow:0 24px 70px rgba(0,0,0,.35)}
+#catpick{width:min(560px,96vw);max-height:min(640px,86vh);display:none;flex-direction:column}
+#catpick[open]{display:flex}
+.pk-head{display:flex;gap:8px;padding:12px;border-bottom:1px solid var(--border)}
+.pk-head input{flex:1;font-size:16px;padding:10px 12px}
+.pk-list{overflow:auto;padding:6px 6px 10px;flex:1}
+.pk-sec{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3);padding:10px 10px 4px}
+.pk-it{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;background:none;border:0;border-radius:9px;padding:9px 10px;color:var(--text);cursor:pointer;font-size:14px}
+.pk-it:hover,.pk-it.hi{background:var(--accent-2)}
+.pk-it .pth{color:var(--text-3)}
+.pk-it .tag{margin-left:auto;font-size:11px}
+.pk-it.sp{color:var(--text-2)}
+.pk-it.nw{color:var(--accent);font-weight:600}
+.pk-empty{padding:16px 10px;color:var(--text-2)}
+mark{background:color-mix(in srgb,var(--accent) 25%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+@media (max-width:640px){#catpick{margin:auto auto 0;width:100vw;max-width:100vw;border-radius:18px 18px 0 0;max-height:88vh}}
 dialog::backdrop{background:rgba(10,15,25,.45);backdrop-filter:blur(2px)}
 dialog form{padding:20px 22px;display:grid;gap:13px}
 dialog h2{margin:0;font-size:18px}
@@ -338,6 +353,7 @@ dialog input[type=date],dialog input[type=number]{background:var(--surface);bord
 <input type="file" id="file" multiple hidden>
 <input type="file" id="restore" accept=".json" hidden>
 <dialog id="dlg"></dialog>
+<dialog id="catpick"></dialog>
 <div id="toast"></div>
 <div id="tip"></div>
 
@@ -1081,7 +1097,11 @@ const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
 const cat = id => S.categories.find(c => c.id === id);
 const catName = id => { const c = cat(id); return c ? (c.group ? c.group + ' › ' + c.name : c.name) : 'A classificar'; };
-const groupName = id => { const c = cat(id); return c ? (c.group || c.name) : 'A classificar'; };
+// plano de contas em níveis: c.group guarda o caminho ("Veículos › Frontier"), c.name a folha ("Combustível")
+const SEP = ' › ';
+const splitPath = s => String(s || '').split(/\s*[›>]\s*/).map(x => x.trim()).filter(Boolean);
+const topOf = c => c.group ? splitPath(c.group)[0] : c.name;
+const groupName = id => { const c = cat(id); return c ? topOf(c) : 'A classificar'; };
 // área (Pessoal / Agro / Trabalho) é definida por grupo
 const AREAS = { pessoal: 'Pessoal', agro: 'Agro', trabalho: 'Trabalho' };
 const areaOf = id => id ? (S.areas[groupName(id)] || 'pessoal') : 'pessoal';
@@ -1435,7 +1455,10 @@ function mergeCat(from, to){
 }
 function renameGroup(oldG, newG){
   const n = S.categories.filter(c => c.group === oldG).length;
-  for (const c of S.categories) if (c.group === oldG){ if (newG) c.group = newG; else delete c.group; }
+  for (const c of S.categories){
+    if (c.group === oldG){ if (newG) c.group = newG; else delete c.group; }
+    else if (c.group && c.group.startsWith(oldG + SEP)) c.group = (newG ? newG + SEP : '') + c.group.slice(oldG.length + SEP.length);  // subníveis vão junto
+  }
   if (newG && S.areas[oldG] && !S.areas[newG]) S.areas[newG] = S.areas[oldG];
   if (newG && S.prefs.budgets[oldG] && !S.prefs.budgets[newG]) S.prefs.budgets[newG] = S.prefs.budgets[oldG];
   if (!S.categories.some(c => c.group === oldG)){ delete S.areas[oldG]; delete S.prefs.budgets[oldG]; }
@@ -1458,11 +1481,11 @@ function bulkSetCat(ids, to){
 }
 
 function newCategory(amount){
-  const name = (prompt('Nome da nova categoria (pode usar "Grupo › Subcategoria", ex.: Carro › Combustível):') || '').trim();
+  const name = (prompt('Nome da nova categoria. Use › ou > para os níveis, ex.: Veículos > Frontier > Combustível', PK.q || '') || '').trim();
   if (!name) return null;
-  const [g, s] = name.split(/\s*[›>\/]\s*/);
-  const id = 'c' + Date.now().toString(36);
-  S.categories.push(s ? { id, group: g, name: s, kind: amount > 0 ? 'receita' : 'despesa' } : { id, name, kind: amount > 0 ? 'receita' : 'despesa' });
+  const parts = splitPath(name); if (!parts.length) return null;
+  const id = 'c' + Date.now().toString(36), leaf = parts.pop();
+  S.categories.push(parts.length ? { id, group: parts.join(SEP), name: leaf, kind: amount > 0 ? 'receita' : 'despesa' } : { id, name: leaf, kind: amount > 0 ? 'receita' : 'despesa' });
   save();
   return id;
 }
@@ -1802,7 +1825,7 @@ function vResumo(){
       <div class="name">${g === '__pend' ? `<button class="link" data-act="goto" data-tab="pend" data-pm="${m}">A classificar →</button>` : canOpen ? `<button class="link" data-act="gopen" data-g="${esc(g)}" style="font-weight:500">${open ? '▾' : '▸'} ${esc(g)}</button>` : esc(g)}</div>
       <div class="track"><div class="fill${g === '__pend' ? ' pend' : ''}" style="width:${(Math.max(0, v.total) / max * 100).toFixed(1)}%"></div></div>
       <div class="val"><span class="num" style="font-weight:600">${money(v.total)}</span> <span class="pct">${desp ? Math.round(v.total / desp * 100) : 0}%</span><div class="muted">${delta(v.total, (prev[g] || {}).total)}</div></div>
-    </div>` + (open ? subs.map(([s, sv]) => `<div class="catrow sub"><div class="name muted">${esc((cat(s) || {}).name || s)}</div><div class="track"><div class="fill" style="width:${(Math.max(0, sv) / max * 100).toFixed(1)}%"></div></div><div class="val num muted">${money(sv)}</div></div>`).join('') : '');
+    </div>` + (open ? subs.map(([s, sv]) => `<div class="catrow sub"><div class="name muted">${esc(splitPath(catName(s)).slice(1).join(SEP) || (cat(s) || {}).name || s)}</div><div class="track"><div class="fill" style="width:${(Math.max(0, sv) / max * 100).toFixed(1)}%"></div></div><div class="val num muted">${money(sv)}</div></div>`).join('') : '');
   }).join('') || '<p class="muted">Nenhuma despesa neste mês.</p>';
   const top = inM.filter(t => t.amount < 0 && !isNeutral(t)).sort((a, b) => a.amount - b.amount).slice(0, 7);
   const i = ms.indexOf(m);
@@ -1837,7 +1860,7 @@ function vResumo(){
 }
 // ==ORÇAMENTO== limite mensal por grupo de despesa (as linhas de "Para onde foi o dinheiro")
 const inAreaG = g => UI.area === 'tudo' || !hasAreas() || (S.areas[g] || 'pessoal') === UI.area;
-function expenseGroups(){ return [...new Set(S.categories.filter(c => c.kind === 'despesa').map(c => c.group || c.name))].filter(inAreaG).sort((a, b) => a.localeCompare(b, 'pt')); }
+function expenseGroups(){ return [...new Set(S.categories.filter(c => c.kind === 'despesa').map(topOf))].filter(inAreaG).sort((a, b) => a.localeCompare(b, 'pt')); }
 function budgetAvg(ms, m, byGroup){
   const i = ms.indexOf(m), prev = ms.slice(i + 1, i + 4).map(byGroup), avg = {};
   if (!prev.length) return avg;
@@ -1845,7 +1868,7 @@ function budgetAvg(ms, m, byGroup){
   return avg;
 }
 function vBudget(m, ms, byGroup, cur){
-  const set = Object.entries(S.prefs.budgets).filter(([g, v]) => v > 0 && inAreaG(g) && S.categories.some(c => (c.group || c.name) === g));
+  const set = Object.entries(S.prefs.budgets).filter(([g, v]) => v > 0 && inAreaG(g) && S.categories.some(c => topOf(c) === g));
   if (!set.length && !UI.budEdit) return `<div class="card budget-empty"><div><b>Orçamento</b> <span class="muted">Defina quanto quer gastar por mês em cada categoria e acompanhe aqui o quanto falta.</span></div><button class="btn small" data-act="budedit">Definir limites</button></div>`;
   const avg = budgetAvg(ms, m, byGroup);
   if (UI.budEdit){
@@ -2069,7 +2092,7 @@ function vCat(){
   return `<div class="card"><div class="card-head"><h2>Categorias</h2><span class="more"><button class="btn small" data-act="catadd-toggle">+ Nova categoria</button></span></div>
       <p class="hint"><b>Juntar em…</b> move todos os lançamentos, previstos, regras e o que o app aprendeu para outra categoria, e apaga a antiga. Para mover uma subcategoria de grupo, junte-a numa categoria do grupo novo (ou crie uma com "+ Nova categoria…"). Renomear o grupo com o nome de outro grupo junta os dois.
       A <b>área</b> (Pessoal, Agro, Trabalho) separa o Resumo. "Não conta no resumo" é para transferências entre suas contas, fatura e aplicações.</p>
-      <div class="row" id="catadd" hidden style="margin-bottom:10px"><input type="text" id="newgroup" placeholder="Grupo (ex.: Carro)" style="width:160px"><input type="text" id="newcat" placeholder="Nova categoria (ex.: Combustível)" style="flex:1"><select id="newkind">${Object.entries(kinds).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><button class="btn primary" data-act="catadd">Adicionar</button></div>
+      <div class="row" id="catadd" hidden style="margin-bottom:10px"><input type="text" id="newgroup" placeholder="Grupo (ex.: Veículos > Frontier)" style="width:160px"><input type="text" id="newcat" placeholder="Nova categoria (ex.: Combustível)" style="flex:1"><select id="newkind">${Object.entries(kinds).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><button class="btn primary" data-act="catadd">Adicionar</button></div>
       ${['despesa', 'receita', 'neutro'].map(section).join('')}
     </div>
     <div class="grid2">
@@ -2141,6 +2164,78 @@ function render(){
   if (UI.tab === 'tx' && $('#txlist')) renderTxList();
   if (UI.tab === 'cat') renderLearn();
 }
+// ==SELETOR== escolher categoria digitando, em vez da lista comprida do <select>.
+// Abre por cima de qualquer <select> de categoria; ao escolher, muda o valor dele e dispara o "change" de sempre.
+const PK = { sel: null, items: [], shown: [], hi: 0, q: '' };
+const RECENT_LS = 'financas.recentes';
+const recentIds = () => { try { return JSON.parse(localStorage.getItem(RECENT_LS)) || []; } catch (e) { return []; } };
+function isCatSelect(el){ return !!el && el.tagName === 'SELECT' && !el.disabled && [...el.options].some(o => o.value && cat(o.value)); }
+function openPicker(sel){
+  PK.sel = sel; PK.q = ''; PK.hi = 0;
+  PK.items = [...sel.options].map(o => { const c = cat(o.value); const label = c ? catName(c.id) : o.textContent; return { v: o.value, label, kind: c ? c.kind : '', c: !!c, q: plain(label) }; });
+  const d = $('#catpick');
+  d.innerHTML = `<div class="pk-head"><input type="search" id="pkq" placeholder="Digite para buscar (ex.: comb, frontier)" autocomplete="off" enterkeyhint="done"><button class="btn icon" data-pk="x" aria-label="Fechar">✕</button></div><div class="pk-list" id="pklist"></div>`;
+  d.showModal(); renderPicker();
+  const q = $('#pkq');
+  q.addEventListener('input', () => { PK.q = q.value; PK.hi = 0; renderPicker(); });
+  q.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); PK.hi = Math.max(0, Math.min(PK.shown.length - 1, PK.hi + (e.key === 'ArrowDown' ? 1 : -1))); renderPicker(true); }
+    else if (e.key === 'Enter'){ e.preventDefault(); if (PK.shown[PK.hi]) pickChoose(PK.shown[PK.hi].v); }
+  });
+  if (matchMedia('(hover: hover)').matches) q.focus();  // no celular não abre o teclado sozinho: dá para rolar ou tocar na busca
+}
+function pathHtml(label, toks){
+  const parts = label.split(SEP), leaf = parts.pop();
+  const hl = t => { let h = esc(t); for (const k of toks){ const i = plain(t).indexOf(k); if (i >= 0 && k){ h = esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + k.length)) + '</mark>' + esc(t.slice(i + k.length)); break; } } return h; };
+  return (parts.length ? `<span class="pth">${parts.map(hl).join(SEP)}${SEP}</span>` : '') + `<b>${hl(leaf)}</b>`;
+}
+function renderPicker(keepScroll){
+  const toks = plain(PK.q).split(/\s+/).filter(Boolean), cur = PK.sel.value;
+  const KL = { despesa: 'Despesas', receita: 'Receitas', neutro: 'Não conta no resumo' };
+  const row = (it, i, extra = '') => `<button class="pk-it${it.c ? '' : it.v === '__new' ? ' nw' : ' sp'}${i === PK.hi ? ' hi' : ''}" data-pk="v" data-v="${esc(it.v)}"><span>${it.c ? pathHtml(it.label, toks) : esc(it.label)}</span>${it.v === cur && it.c ? ' <span class="tag">atual</span>' : extra}</button>`;
+  let h = '', shown = [];
+  const add = (it, extra) => { h += row(it, shown.length, extra); shown.push(it); };
+  const cats = PK.items.filter(it => it.c);
+  if (toks.length){
+    const hits = cats.filter(it => toks.every(k => it.q.includes(k)))
+      .sort((a, b) => (plain(a.label.split(SEP).pop()).startsWith(toks[0]) ? 0 : 1) - (plain(b.label.split(SEP).pop()).startsWith(toks[0]) ? 0 : 1));
+    hits.forEach(it => add(it, it.kind !== 'despesa' ? ` <span class="tag">${KL[it.kind]}</span>` : ''));
+    if (!hits.length) h += `<div class="pk-empty">Nenhuma categoria com "${esc(PK.q)}".</div>`;
+    const nw = PK.items.find(it => it.v === '__new'); if (nw) add({ ...nw, label: `+ Criar categoria "${PK.q.trim()}"…` });
+  } else {
+    PK.items.filter(it => !it.c && it.v !== '__new' && !/^\s*—/.test(it.label)).forEach(it => add(it));
+    const rec = recentIds().map(id => cats.find(it => it.v === id)).filter(Boolean).slice(0, 6);
+    if (rec.length){ h += '<div class="pk-sec">Usadas por último</div>'; rec.forEach(it => add(it)); }
+    let lastK = null;
+    for (const it of cats){ if (it.kind !== lastK){ h += `<div class="pk-sec">${KL[it.kind] || ''}</div>`; lastK = it.kind; } add(it); }
+    const nw = PK.items.find(it => it.v === '__new'); if (nw) add(nw);
+  }
+  PK.shown = shown;
+  const L = $('#pklist'), top = L.scrollTop; L.innerHTML = h;
+  if (keepScroll){ L.scrollTop = top; const el = L.querySelector('.hi'); if (el) el.scrollIntoView({ block: 'nearest' }); }
+}
+function pickChoose(v){
+  const sel = PK.sel; $('#catpick').close();
+  if (cat(v)){ localStorage.setItem(RECENT_LS, JSON.stringify([v, ...recentIds().filter(x => x !== v)].slice(0, 8))); }
+  if (sel.value === v && v !== '__new') return;
+  sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true }));
+  PK.q = '';
+}
+$('#catpick').addEventListener('click', e => {
+  const b = e.target.closest('[data-pk]');
+  if (e.target === $('#catpick') || (b && b.dataset.pk === 'x')) $('#catpick').close();
+  else if (b && b.dataset.pk === 'v') pickChoose(b.dataset.v);
+});
+// intercepta a abertura da lista nativa: mouse, toque (sem ser rolagem) e teclado
+document.addEventListener('mousedown', e => { const s = e.target.closest && e.target.closest('select'); if (isCatSelect(s)){ e.preventDefault(); openPicker(s); } }, true);
+let pkTouch = null;
+document.addEventListener('touchstart', e => { const s = e.target.closest && e.target.closest('select'); pkTouch = isCatSelect(s) ? { s, x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { capture: true, passive: true });
+document.addEventListener('touchend', e => {
+  if (!pkTouch) return; const t = e.changedTouches[0], s = pkTouch.s; const moved = Math.hypot(t.clientX - pkTouch.x, t.clientY - pkTouch.y) > 10; pkTouch = null;
+  e.preventDefault(); if (!moved) openPicker(s);
+}, { capture: true, passive: false });
+document.addEventListener('keydown', e => { if (isCatSelect(e.target) && [' ', 'Enter', 'ArrowDown', 'ArrowUp', 'F4'].includes(e.key)){ e.preventDefault(); openPicker(e.target); } }, true);
+
 let toastTimer;
 function toast(msg, label, fn){
   const el = $('#toast');
@@ -2229,7 +2324,7 @@ main.addEventListener('click', e => {
     ac.opening = round2(ac.balance - sumUpTo(id, ac.balanceDate)); save(); render();
   }
   else if (a === 'catadd'){
-    const name = $('#newcat').value.trim(), group = $('#newgroup').value.trim(); if (!name) return;
+    const name = $('#newcat').value.trim(), group = splitPath($('#newgroup').value).join(SEP); if (!name) return;
     S.categories.push({ id: 'c' + Date.now().toString(36), name, kind: $('#newkind').value, ...(group ? { group } : {}) }); save(); render();
   }
   else if (a === 'catdel'){
@@ -2309,7 +2404,7 @@ main.addEventListener('change', e => {
   else if (a === 'txcat'){ setTxCat(el.dataset.id, v, true); if (el.value === '__new') renderTxList(); }
   else if (a === 'f'){ UI.f[el.dataset.f] = v; renderTxList(); }
   else if (a === 'catname'){ const c = cat(el.dataset.id); if (c && v.trim()){ const old = c.name; c.name = v.trim(); if (!c.group && S.prefs.budgets[old] != null){ S.prefs.budgets[c.name] ??= S.prefs.budgets[old]; delete S.prefs.budgets[old]; } save(); } }
-  else if (a === 'catgroup'){ const c = cat(el.dataset.id); if (c){ if (v.trim()) c.group = v.trim(); else delete c.group; save(); } }
+  else if (a === 'catgroup'){ const c = cat(el.dataset.id); if (c){ const g = splitPath(v).join(SEP); if (g) c.group = g; else delete c.group; save(); render(); } }
   else if (a === 'catmerge' && v){
     const from = el.dataset.id;
     if (v === from){ el.value = ''; return; }
