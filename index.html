@@ -1240,7 +1240,7 @@ function importOFX(stmts, fname, R){
       const si = S.scheduled.findIndex(s => s.accountId === accId && Math.sign(s.amount) === Math.sign(t.amount) &&
         Math.abs(s.amount - t.amount) <= Math.max(1, Math.abs(s.amount) * 0.03) && dayDiff(s.due, t.date) <= 7);
       if (si >= 0 && catOk(S, S.scheduled[si].categoryId)){
-        tx.categoryId = S.scheduled[si].categoryId; tx.status = 'previsto'; tx.memo = S.scheduled[si].desc;
+        tx.categoryId = S.scheduled[si].categoryId; tx.status = 'previsto'; tx.memo = S.scheduled[si].desc; carrySplits(tx, S.scheduled[si]);
         if (S.scheduled[si].att) tx.att = S.scheduled[si].att;
         S.scheduled.splice(si, 1); R.sched++;
         if (!generic){ R.taught[key] ||= {}; R.taught[key][tx.categoryId] = (R.taught[key][tx.categoryId] || 0) + 1; }
@@ -1519,7 +1519,7 @@ function undoable(){
 function mergeCat(from, to){
   let n = 0;
   for (const t of S.transactions){ if (t.categoryId === from){ t.categoryId = to; n++; } if (t.suggestedId === from) t.suggestedId = to; for (const p of t.splits || []) if (p.categoryId === from) p.categoryId = to; }
-  for (const x of S.scheduled) if (x.categoryId === from) x.categoryId = to;
+  for (const x of S.scheduled){ if (x.categoryId === from) x.categoryId = to; for (const p of x.splits || []) if (p.categoryId === from) p.categoryId = to; }
   for (const r of S.rules) if (r.categoryId === from) r.categoryId = to;
   for (const m of [S.learned, S.hints, S.catAlias]) for (const k in m) if (m[k] === from) m[k] = to;
   S.catAlias[from] = to;  // se o CSV do Minhas Finanças for importado de novo, cai na categoria nova
@@ -1736,7 +1736,9 @@ function openNew(){
     <div class="two"><label>Valor (R$)<input type="text" name="valor" inputmode="decimal" required placeholder="0,00"></label>
       <label>Data (ou vencimento)<input type="date" name="data" value="${tdy}" required></label></div>
     <div class="two"><label>Conta<select name="conta">${accOptions(UI.lastAcc)}</select></label>
-      <label>Categoria<select name="cat" required>${catOptions(null, -1)}</select></label></div>
+      <label id="catwrap">Categoria<select name="cat" required>${catOptions(null, -1)}</select></label></div>
+    <div id="splitbox" class="split-rows" hidden></div>
+    <button type="button" class="link" data-x="split" style="justify-self:start;font-weight:600">✂ Ratear em mais de uma categoria</button>
     <div class="seg"><label><input type="radio" name="sit" value="pago" checked>Já paguei / recebi</label><label><input type="radio" name="sit" value="prev">Previsto (ainda vai acontecer)</label></div>
     <div class="two"><label>Repetir<select name="rep"><option value="1">Não repetir</option><option value="parc">Parcelado</option><option value="mes">Todo mês</option></select></label>
       <label id="nwrap" hidden>Quantas vezes<input type="number" name="n" min="2" max="360" value="2"></label></div>
@@ -1856,14 +1858,48 @@ function openNew(){
     else f.conta.innerHTML = accOptions(UI.lastAcc);
   });
   f.querySelector('[data-x=cancel]').onclick = () => dlg.close();
+  // ---- rateio dentro do novo lançamento ----
+  const box = f.querySelector('#splitbox'), sbtn = f.querySelector('[data-x=split]');
+  const sp = { on: false, rows: [] };
+  const total = () => Math.abs(parseBR(f.valor.value)) || 0, sgn = () => f.tipo.value === 'receita' ? 1 : -1;
+  const spLeft = () => round2(total() - sp.rows.reduce((a, r) => a + (r.v || 0), 0));
+  const spOk = () => sp.rows.length >= 2 && Math.abs(spLeft()) < 0.005 && sp.rows.every(r => r.c && r.c !== '__new' && r.v > 0);
+  const spStatus = () => { const st = box.querySelector('.split-st'); if (!st) return; const left = spLeft(); st.className = 'split-st ' + (spOk() ? 'ok' : Math.abs(left) >= 0.005 ? 'bad' : 'muted');
+    st.textContent = !total() ? 'Informe o valor total acima.' : Math.abs(left) < 0.005 ? (spOk() ? '✓ A soma confere.' : 'Escolha a categoria de cada parte.') : left > 0 ? `Falta distribuir ${money(left)}.` : `Passou ${money(-left)} do valor.`; };
+  const rebalance = () => { const rest = round2(total() - sp.rows.slice(1).reduce((a, r) => a + (r.v || 0), 0)); if (rest >= 0) sp.rows[0].v = rest; const el = box.querySelector('input[data-si="0"]'); if (el) el.value = sp.rows[0].v ? String(sp.rows[0].v).replace('.', ',') : ''; };
+  const drawSplit = () => {
+    box.innerHTML = sp.rows.map((r, i) => `<div class="split-row"><select data-si="${i}">${catOptions(r.c || null, sgn(), '— categoria —')}</select>
+      <input type="text" inputmode="decimal" data-si="${i}" value="${r.v ? String(r.v).replace('.', ',') : ''}" placeholder="0,00">
+      ${sp.rows.length > 2 ? `<button type="button" class="btn small icon danger" data-sx="del" data-si="${i}" title="Tirar esta parte">✕</button>` : '<span></span>'}</div>`).join('')
+      + `<div class="row" style="justify-content:space-between"><button type="button" class="btn small" data-sx="add">+ Outra parte</button><span class="split-st muted"></span></div>`;
+    spStatus();
+  };
+  sbtn.onclick = () => {
+    sp.on = !sp.on; box.hidden = !sp.on; f.querySelector('#catwrap').hidden = sp.on; f.cat.required = !sp.on;
+    sbtn.textContent = sp.on ? 'Voltar para uma categoria só' : '✂ Ratear em mais de uma categoria';
+    if (sp.on){ sp.rows = [{ c: f.cat.value && f.cat.value !== '__new' ? f.cat.value : '', v: total() }, { c: '', v: 0 }]; drawSplit(); }
+    else if (sp.rows[0] && sp.rows[0].c) f.cat.value = sp.rows[0].c;
+  };
+  box.addEventListener('input', e => { const el = e.target; if (el.tagName !== 'INPUT') return; const i = +el.dataset.si, v = parseBR(el.value); sp.rows[i].v = isNaN(v) ? 0 : Math.abs(v); if (i > 0) rebalance(); spStatus(); });
+  box.addEventListener('change', e => { const el = e.target; if (el.tagName !== 'SELECT') return; e.stopPropagation(); let v = el.value; if (v === '__new') v = newCategory(sgn()) || ''; sp.rows[+el.dataset.si].c = v; drawSplit(); });
+  box.addEventListener('click', e => { const b = e.target.closest('[data-sx]'); if (!b) return; if (b.dataset.sx === 'add') sp.rows.push({ c: '', v: 0 }); else sp.rows.splice(+b.dataset.si, 1); rebalance(); drawSplit(); });
+  f.valor.addEventListener('input', () => { if (sp.on){ rebalance(); spStatus(); } });
+  f.querySelectorAll('[name=tipo]').forEach(x => x.addEventListener('change', () => { if (sp.on){ sp.rows.forEach(r => r.c = ''); drawSplit(); } }));
   f.onsubmit = e => {
     e.preventDefault();
     const v = Math.abs(num(f.valor.value));
     if (!v){ f.valor.focus(); return toast('Informe um valor.'); }
+    let splits = null;
+    if (sp.on){
+      if (!spOk()) return toast('Confira o rateio: ' + (box.querySelector('.split-st') || {}).textContent);
+      const by = {}; for (const r of sp.rows) by[r.c] = round2((by[r.c] || 0) + r.v);
+      splits = Object.entries(by).map(([categoryId, x]) => ({ categoryId, amount: round2(sgn() * x) })).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+      f.cat.value = splits[0].categoryId; if (splits.length < 2) splits = null;
+    }
     if (!f.cat.value || f.cat.value === '__new') return toast('Escolha a categoria.');
     if (!S.accounts[f.conta.value]) return toast('Escolha a conta.');
     saveManual({ kind: f.tipo.value, desc: f.desc.value.trim(), value: v, date: f.data.value, accountId: f.conta.value,
-      categoryId: f.cat.value, paid: f.sit.value === 'pago', rep: f.rep.value, n: Math.max(2, Math.min(360, +f.n.value || 2)), att: draft.att });
+      categoryId: f.cat.value, splits, paid: f.sit.value === 'pago', rep: f.rep.value, n: Math.max(2, Math.min(360, +f.n.value || 2)), att: draft.att });
     dlg.close();
   };
   note(); dlg.showModal(); f.desc.focus();
@@ -1878,10 +1914,10 @@ function saveManual(o){
     const date = addMonths(o.date, i), desc = o.rep === 'parc' ? `${o.desc} ${i + 1}/${n}` : o.desc;
     if (o.paid && i === 0){
       const { key, generic } = txKey(desc, '', amount);
-      S.transactions.push({ id: 'man|' + stamp + '|' + i, accountId: o.accountId, date, amount, desc, key, generic, categoryId: o.categoryId, status: 'manual', src: 'manual', ...(i === 0 && att.length ? { att } : {}) });
+      S.transactions.push({ id: 'man|' + stamp + '|' + i, accountId: o.accountId, date, amount, desc, key, generic, categoryId: o.categoryId, status: 'manual', src: 'manual', ...(o.splits ? { splits: o.splits.map(p => ({ ...p })) } : {}), ...(i === 0 && att.length ? { att } : {}) });
       nt++;
     } else {
-      S.scheduled.push({ id: 'sm|' + stamp + '|' + i, accountId: o.accountId, due: date, amount, desc, categoryId: o.categoryId, kind: 'manual', ...(i === 0 && att.length ? { att } : {}) });
+      S.scheduled.push({ id: 'sm|' + stamp + '|' + i, accountId: o.accountId, due: date, amount, desc, categoryId: o.categoryId, kind: 'manual', ...(o.splits ? { splits: o.splits.map(p => ({ ...p })) } : {}), ...(i === 0 && att.length ? { att } : {}) });
       ns++;
     }
   }
@@ -1935,7 +1971,7 @@ function vConc(){
   </div>
   <div class="card"><h2>Previstos que venceram e não apareceram no extrato (${late.length})</h2>
     <p class="hint">Pode ser que o valor tenha vindo diferente (ex.: conta de luz) ou que ainda não tenha sido pago. Se achar o lançamento certo, clique em "É este".</p>
-    ${late.length ? `<table class="stack">${late.map(({ s, cands }) => `<tr><td class="num dcol">${fmtDate(s.due)}</td><td class="c-d">${esc(s.desc)}${s.att && s.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(s.id)}">${s.att.map(attIcon).join('')}</button>` : ''}<div class="muted"><span class="mdate">${fmtDate(s.due)} · </span>${esc(catName(s.categoryId))} · ${esc(accName(s.accountId))}</div>
+    ${late.length ? `<table class="stack">${late.map(({ s, cands }) => `<tr><td class="num dcol">${fmtDate(s.due)}</td><td class="c-d">${esc(s.desc)}${s.att && s.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(s.id)}">${s.att.map(attIcon).join('')}</button>` : ''}<div class="muted"><span class="mdate">${fmtDate(s.due)} · </span>${(s.splits && s.splits.length > 1 ? '✂ ' + s.splits.map(p => esc(shortCat(p.categoryId))).join(' + ') : esc(catName(s.categoryId)))} · ${esc(accName(s.accountId))}</div>
       ${cands.length ? `<div class="cand">${cands.map(t => candBtn(s, t)).join('')}</div>` : ''}</td>
       <td class="r num c-v ${amtCls(s.amount)}">${money(s.amount)}</td>
       <td class="r" style="white-space:nowrap"><button class="btn small" data-act="schpaid" data-id="${esc(s.id)}" title="Registrar como pago na data do vencimento">Já paguei</button>
@@ -1950,12 +1986,18 @@ function vConc(){
       <button class="btn small danger" data-act="txdel" data-id="${esc(t.id)}">Excluir</button></td></tr>`).join('')}</table>` : '<p class="muted">Nada pendente. ✓</p>'}
   </div>`;
 }
+function carrySplits(t, s){
+  if (!s.splits || s.splits.length < 2){ delete t.splits; return; }
+  const k = t.amount / s.amount, ps = s.splits.map(p => ({ categoryId: p.categoryId, amount: round2(p.amount * k) }));
+  ps[0].amount = round2(ps[0].amount + t.amount - ps.reduce((a, p) => a + p.amount, 0));  // centavos de arredondamento ficam na maior parte
+  t.splits = ps;
+}
 function linkScheduled(sid, txId){
   const s = S.scheduled.find(x => x.id === sid), t = S.transactions.find(x => x.id === txId);
   if (!s || !t) return;
   if (s.att) t.att = (t.att || []).concat(s.att);
   t.categoryId = s.categoryId; t.status = 'previsto'; t.suggestedId = null; t.memo = s.desc + (Math.abs(t.amount - s.amount) >= 0.01 ? ` (previsto ${money(s.amount)})` : '');
-  learnKey(t, s.categoryId);
+  carrySplits(t, s); if (!t.splits) learnKey(t, s.categoryId);
   S.scheduled = S.scheduled.filter(x => x.id !== sid);
   reapplyPending(); save(); render();
   toast(`Conciliado: "${s.desc}" ↔ ${fmtDate(t.date)} ${money(t.amount)}.`);
@@ -2135,7 +2177,7 @@ function vScheduled(){
   if (!all.length) return '';
   const late = all.filter(s => s.due < tdy), next = all.filter(s => s.due >= tdy);
   const row = s => `<tr><td style="width:52px"><span class="duebox${s.due < tdy ? ' late' : ''}"><b>${s.due.slice(8, 10)}</b><small>${MES[+s.due.slice(5, 7) - 1]}</small></span></td>
-    <td>${esc(s.desc)}<div class="muted">${esc(catName(s.categoryId))} · ${esc(accName(s.accountId))}</div></td>
+    <td>${esc(s.desc)}<div class="muted">${(s.splits && s.splits.length > 1 ? '✂ ' + s.splits.map(p => esc(shortCat(p.categoryId))).join(' + ') : esc(catName(s.categoryId)))} · ${esc(accName(s.accountId))}</div></td>
     <td class="r num ${amtCls(s.amount)}" style="font-weight:600">${money(s.amount)}</td>
     <td class="r" style="width:34px"><button class="btn small" data-act="schdel" data-id="${esc(s.id)}" title="Já resolvido / não vai acontecer">✕</button></td></tr>`;
   const firsts = next.slice(0, 5);
@@ -2612,7 +2654,7 @@ main.addEventListener('click', e => {
   else if (a === 'schpaid'){
     const s = S.scheduled.find(x => x.id === id); if (!s) return;
     const { key, generic } = txKey(s.desc, '', s.amount);
-    S.transactions.push({ id: 'man|' + Date.now().toString(36), accountId: s.accountId, date: s.due, amount: s.amount, desc: s.desc, key, generic, categoryId: s.categoryId, status: 'manual', src: 'manual', keep: true, ...(s.att ? { att: s.att } : {}) });
+    S.transactions.push({ id: 'man|' + Date.now().toString(36), accountId: s.accountId, date: s.due, amount: s.amount, desc: s.desc, key, generic, categoryId: s.categoryId, ...(s.splits ? { splits: s.splits.map(p => ({ ...p })) } : {}), status: 'manual', src: 'manual', keep: true, ...(s.att ? { att: s.att } : {}) });
     S.scheduled = S.scheduled.filter(x => x.id !== id);
     S.transactions.sort((x, y) => y.date.localeCompare(x.date)); save(); render(); toast(`"${s.desc}" registrado como pago em ${fmtDate(s.due)}.`);
   }
@@ -2647,7 +2689,7 @@ main.addEventListener('click', e => {
     for (const k in S.learned) if (S.learned[k] === id) delete S.learned[k];
     for (const k in S.hints) if (S.hints[k] === id) delete S.hints[k];
     for (const k in S.catAlias) if (S.catAlias[k] === id) delete S.catAlias[k];
-    S.scheduled.forEach(x => { if (x.categoryId === id) x.categoryId = null; });
+    S.scheduled.forEach(x => { if (x.categoryId === id || (x.splits || []).some(p => p.categoryId === id)){ x.categoryId = null; delete x.splits; } });
     S.transactions.forEach(t => { if (t.categoryId === id || (t.splits || []).some(p => p.categoryId === id)){ t.categoryId = null; delete t.splits; } });
     reapplyPending(); save(); render();
   }
