@@ -248,6 +248,15 @@ dialog{border:1px solid var(--border);border-radius:18px;background:var(--surfac
 .pk-dir .pk-chev{color:var(--text-3);font-size:18px;line-height:1}
 .pk-up{color:var(--accent);font-weight:600;position:sticky;top:0;background:var(--surface)}
 .pk-plan{margin:6px 4px 8px;padding:10px 12px;border-radius:10px;background:var(--warn-bg);color:var(--warn-ink);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#catpick.pk-lm{width:auto;min-width:200px}
+#catpick.pk-lm::backdrop{background:transparent;backdrop-filter:none}
+.pk-lm .pk-list{padding:6px}
+@media (max-width:640px){#catpick.pk-lm{width:100vw}#catpick.pk-lm::backdrop{background:rgba(1,4,10,.6)}.pk-opt{padding:12px 12px;font-size:16px}}
+.pk-opt{align-items:center;gap:6px;padding:8px 10px}
+.pk-opt .pk-ck{width:14px;color:var(--accent);font-weight:700;flex:none}
+.pk-opt.cur{color:var(--accent);font-weight:700}
+@media (hover:none){#catpick .pk-it:hover:not(.hi){background:none;box-shadow:none}}
+.pk-opt:disabled{opacity:.4;cursor:default}
 .pk-empty{padding:16px 10px;color:var(--text-2)}
 mark{background:color-mix(in srgb,var(--accent) 25%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 @media (max-width:640px){#catpick{margin:auto auto 0;width:100vw;max-width:100vw;border-radius:18px 18px 0 0;max-height:88vh}}
@@ -2694,7 +2703,49 @@ const PK = { sel: null, items: [], shown: [], hi: 0, q: '', path: [] };
 const RECENT_LS = 'financas.recentes';
 const recentIds = () => { try { return JSON.parse(localStorage.getItem(RECENT_LS)) || []; } catch (e) { return []; } };
 function isCatSelect(el){ return !!el && el.tagName === 'SELECT' && !el.disabled && [...el.options].some(o => o.value && cat(o.value)); }
+// qualquer outro <select> (mês, conta, repetir, filtros…): lista própria no tema do app, em vez da lista do sistema
+function isPickSelect(el){ return !!el && el.tagName === 'SELECT' && !el.disabled && !el.multiple && el.options.length > 0; }
+function openAnyPicker(sel){ isCatSelect(sel) ? openPicker(sel) : openList(sel); }
+function openList(sel){
+  PK.mode = 'list'; PK.sel = sel; PK.q = ''; PK.path = [];
+  PK.items = [...sel.options].filter(o => !o.hidden).map(o => ({ v: o.value, label: o.textContent.trim(), dis: o.disabled, grp: o.parentElement.tagName === 'OPTGROUP' ? o.parentElement.label : '', q: plain(o.textContent) }));
+  PK.hi = Math.max(0, PK.items.findIndex(it => it.v === sel.value));
+  const d = $('#catpick'), many = PK.items.length > 12;
+  d.className = 'pk-lm'; d.removeAttribute('style');
+  d.innerHTML = (many ? `<div class="pk-head"><input type="search" id="pkq" placeholder="Buscar…" autocomplete="off" enterkeyhint="done"></div>` : '') + `<div class="pk-list" id="pklist"></div>`;
+  d.showModal(); renderPicker();
+  // no computador abre logo abaixo do campo (ou acima, se não couber)
+  if (matchMedia('(hover: hover) and (min-width: 641px)').matches){
+    const rc = sel.getBoundingClientRect(), w = Math.max(rc.width, 200);
+    d.style.cssText = `margin:0;position:fixed;width:${w}px;left:${Math.max(8, Math.min(rc.left, innerWidth - w - 8))}px;top:${rc.bottom + 6}px;max-height:${Math.max(160, innerHeight - rc.bottom - 16)}px`;
+    if (rc.bottom + 6 + d.offsetHeight > innerHeight - 8 && rc.top > innerHeight - rc.bottom){
+      const mh = Math.min(rc.top - 14, 520); d.style.maxHeight = mh + 'px'; d.style.top = Math.max(8, rc.top - 6 - d.offsetHeight) + 'px';
+    }
+  }
+  const q = $('#pkq');
+  if (q){ q.addEventListener('input', () => { PK.q = q.value; PK.hi = 0; renderPicker(); }); if (matchMedia('(hover: hover)').matches) q.focus(); }
+  const cur = d.querySelector('.pk-it.hi'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+}
+$('#catpick').addEventListener('keydown', e => {
+  if (PK.mode !== 'list') return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); PK.hi = Math.max(0, Math.min(PK.shown.length - 1, PK.hi + (e.key === 'ArrowDown' ? 1 : -1))); renderPicker(true); }
+  else if (e.key === 'Enter'){ e.preventDefault(); const it = PK.shown[PK.hi]; if (it && !it.dis) pickChoose(it.v); }
+});
+$('#catpick').addEventListener('close', () => { $('#catpick').removeAttribute('style'); });
+function renderList(keepScroll){
+  const toks = plain(PK.q).split(/\s+/).filter(Boolean), cur = PK.sel.value;
+  const shown = PK.items.filter(it => toks.every(k => it.q.includes(k)));
+  let h = '', lastG = null;
+  shown.forEach((it, i) => {
+    if (it.grp !== lastG){ if (it.grp) h += `<div class="pk-sec">${esc(it.grp)}</div>`; lastG = it.grp; }
+    h += `<button class="pk-it pk-opt${it.v === cur ? ' cur' : ''}${i === PK.hi ? ' hi' : ''}" data-pk="v" data-v="${esc(it.v)}"${it.dis ? ' disabled' : ''}><span class="pk-ck">${it.v === cur ? '✓' : ''}</span><span>${esc(it.label)}</span></button>`;
+  });
+  PK.shown = shown;
+  const L = $('#pklist'), top = L.scrollTop; L.innerHTML = h || '<div class="pk-empty">Nada encontrado.</div>';
+  if (keepScroll){ L.scrollTop = top; const el = L.querySelector('.hi'); if (el) el.scrollIntoView({ block: 'nearest' }); }
+}
 function openPicker(sel){
+  PK.mode = 'cat'; $('#catpick').className = ''; $('#catpick').removeAttribute('style');
   PK.sel = sel; PK.q = ''; PK.hi = 0; PK.path = [];
   PK.items = [...sel.options].filter(o => !(cat(o.value) || {}).weak || o.value === sel.value).map(o => { const c = cat(o.value); const label = c ? catName(c.id) : o.textContent; return { v: o.value, label, kind: c ? c.kind : '', c: !!c, q: plain(label) }; });
   const d = $('#catpick');
@@ -2715,6 +2766,7 @@ function pathHtml(label, toks){
   return (parts.length ? `<span class="pth">${parts.map(hl).join(SEP)}${SEP}</span>` : '') + `<b>${hl(leaf)}</b>`;
 }
 function renderPicker(keepScroll){
+  if (PK.mode === 'list') return renderList(keepScroll);
   const toks = plain(PK.q).split(/\s+/).filter(Boolean), cur = PK.sel.value;
   const KL = { despesa: 'Despesas', receita: 'Receitas', neutro: 'Não conta no resumo' };
   const dirRow = (it, i) => `<button class="pk-it pk-dir${i === PK.hi ? ' hi' : ''}" data-pk="dir" data-d="${esc(it.dir)}"><span><b>${esc(it.dir)}</b></span><span class="pk-n">${it.n}</span><span class="pk-chev">›</span></button>`;
@@ -2760,26 +2812,26 @@ function pickChoose(v){
   const sel = PK.sel; $('#catpick').close();
   if (cat(v)){ localStorage.setItem(RECENT_LS, JSON.stringify([v, ...recentIds().filter(x => x !== v)].slice(0, 8))); }
   if (sel.value === v && v !== '__new') return;
-  sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true }));
+  sel.value = v; sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true }));  // como a lista nativa
   PK.q = '';
 }
 $('#catpick').addEventListener('click', e => {
   const b = e.target.closest('[data-pk]');
   if (e.target === $('#catpick') || (b && b.dataset.pk === 'x')) $('#catpick').close();
-  else if (b && b.dataset.pk === 'v') pickChoose(b.dataset.v);
+  else if (b && b.dataset.pk === 'v' && !b.disabled) pickChoose(b.dataset.v);
   else if (b && b.dataset.pk === 'dir') pickDir(b.dataset.d);
   else if (b && b.dataset.pk === 'plan'){ $('#catpick').close(); if (confirm('Aplicar o plano de contas por centro de custo? Recomendo baixar um backup antes (em Contas e backup). Dá para desfazer logo em seguida.')) applyPlan(); }
   else if (b && b.dataset.pk === 'up'){ PK.path.pop(); PK.hi = 0; renderPicker(); $('#pklist').scrollTop = 0; }
 });
 // intercepta a abertura da lista nativa: mouse, toque (sem ser rolagem) e teclado
-document.addEventListener('mousedown', e => { const s = e.target.closest && e.target.closest('select'); if (isCatSelect(s)){ e.preventDefault(); openPicker(s); } }, true);
+document.addEventListener('mousedown', e => { const s = e.target.closest && e.target.closest('select'); if (e.button === 0 && isPickSelect(s)){ e.preventDefault(); s.focus({ preventScroll: true }); openAnyPicker(s); } }, true);
 let pkTouch = null;
-document.addEventListener('touchstart', e => { const s = e.target.closest && e.target.closest('select'); pkTouch = isCatSelect(s) ? { s, x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { capture: true, passive: true });
+document.addEventListener('touchstart', e => { const s = e.target.closest && e.target.closest('select'); pkTouch = isPickSelect(s) ? { s, x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { capture: true, passive: true });
 document.addEventListener('touchend', e => {
   if (!pkTouch) return; const t = e.changedTouches[0], s = pkTouch.s; const moved = Math.hypot(t.clientX - pkTouch.x, t.clientY - pkTouch.y) > 10; pkTouch = null;
-  e.preventDefault(); if (!moved) openPicker(s);
+  e.preventDefault(); if (!moved) openAnyPicker(s);
 }, { capture: true, passive: false });
-document.addEventListener('keydown', e => { if (isCatSelect(e.target) && [' ', 'Enter', 'ArrowDown', 'ArrowUp', 'F4'].includes(e.key)){ e.preventDefault(); openPicker(e.target); } }, true);
+document.addEventListener('keydown', e => { if (isPickSelect(e.target) && [' ', 'Enter', 'ArrowDown', 'ArrowUp', 'F4'].includes(e.key)){ e.preventDefault(); openAnyPicker(e.target); } }, true);
 
 let toastTimer;
 function toast(msg, label, fn){
