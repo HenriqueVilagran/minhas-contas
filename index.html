@@ -244,6 +244,7 @@ dialog{border:1px solid var(--border);border-radius:18px;background:var(--surfac
 .pk-dir .pk-n{margin-left:auto;color:var(--text-3);font-size:12px}
 .pk-dir .pk-chev{color:var(--text-3);font-size:18px;line-height:1}
 .pk-up{color:var(--accent);font-weight:600;position:sticky;top:0;background:var(--surface)}
+.pk-plan{margin:6px 4px 8px;padding:10px 12px;border-radius:10px;background:var(--warn-bg);color:var(--warn-ink);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .pk-empty{padding:16px 10px;color:var(--text-2)}
 mark{background:color-mix(in srgb,var(--accent) 25%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 @media (max-width:640px){#catpick{margin:auto auto 0;width:100vw;max-width:100vw;border-radius:18px 18px 0 0;max-height:88vh}}
@@ -1646,10 +1647,13 @@ function dropAuto(id){
   for (const m of [S.learned, S.hints]) for (const k in m) if (m[k] === id) delete m[k];
 }
 // quem aplicou o plano antes de o combustível genérico sair: leva para "Veículos › Outros" e para de classificar posto sozinho
+const MOV = 'Movimentações';
 function fixGenericFuel(){
+  let ch = false;
+  if (S.prefs.plano) for (const c of S.categories) if (c.kind === 'neutro' && !c.group && !isCC(c.name)){ c.group = MOV; ch = true; }
   const id = planId('d', 'Próprio > Veículos > Combustível'), to = planId('d', 'Próprio > Veículos > Outros');
-  if (!cat(id) || !cat(to)) return;
-  dropAuto(id); mergeCat(id, to); reapplyPending(); save();
+  if (cat(id) && cat(to)){ dropAuto(id); mergeCat(id, to); reapplyPending(); ch = true; }
+  if (ch) save();
 }
 function applyPlan(){
   const done = undoable();
@@ -1687,6 +1691,7 @@ function applyPlan(){
   let nBud = 0;
   for (const [g, m] of Object.entries(budTo)){ const ng = Object.entries(m).sort((a, b) => b[1] - a[1])[0][0];  /* vai para onde foi a maior parte dos lançamentos */ S.prefs.budgets[ng] = (S.prefs.budgets[ng] || 0) + oldBud[g]; delete S.prefs.budgets[g]; nBud++; }
   S.prefs.plano = 1;
+  for (const c of S.categories) if (c.kind === 'neutro' && !c.group && !isCC(c.name)) c.group = MOV;
   reapplyPending(); save(); UI.area = 'tudo'; render();
   done(`Plano aplicado: ${moves.length} categoria(s) movidas (${nTx} lançamentos)${nVeic ? `, ${nVeic} lançamento(s) de veículo detalhados` : ''}${nBud ? `, ${nBud} limite(s) de orçamento levados` : ''}.`);
 }
@@ -2106,6 +2111,7 @@ function vResumo(){
       ${hasAreas() ? `<div class="segb" role="group" aria-label="Ver">${Object.entries({ tudo: 'Tudo', ...AREAS }).map(([k, l]) => `<button data-act="area" data-a="${k}" class="${UI.area === k ? 'on' : ''}">${l}</button>`).join('')}</div>`
         : `<button class="link muted" data-act="goto" data-tab="cat" style="margin-left:auto;font-weight:500">Separar pessoal / agro / trabalho →</button>`}
     </div>
+    ${!S.prefs.plano ? `<div class="warn"><span><b>Plano de contas por centro de custo</b> pronto para aplicar: organiza as categorias em ${CC_NAMES.join(', ')}.</span><button class="btn small" data-act="goto" data-tab="cat">Ver e aplicar</button></div>` : ''}
     ${pend.length ? `<div class="warn"><span><b>${pend.length} lançamento(s)</b> deste mês ainda sem categoria (${money(pend.reduce((s, t) => s + t.amount, 0))}). O resumo fica mais preciso depois de classificar.</span><button class="btn small" data-act="goto" data-tab="pend" data-pm="${m}">Classificar agora</button></div>` : ''}
     <div class="kpis">
       <div class="kpi"><div class="l"><i style="background:var(--s1)"></i>Entrou</div><div class="v num pos">${money(rec)}</div>${kdelta(rec, pr, true)}</div>
@@ -2505,7 +2511,7 @@ const recentIds = () => { try { return JSON.parse(localStorage.getItem(RECENT_LS
 function isCatSelect(el){ return !!el && el.tagName === 'SELECT' && !el.disabled && [...el.options].some(o => o.value && cat(o.value)); }
 function openPicker(sel){
   PK.sel = sel; PK.q = ''; PK.hi = 0; PK.path = [];
-  PK.items = [...sel.options].map(o => { const c = cat(o.value); const label = c ? catName(c.id) : o.textContent; return { v: o.value, label, kind: c ? c.kind : '', c: !!c, q: plain(label) }; });
+  PK.items = [...sel.options].filter(o => !(cat(o.value) || {}).weak || o.value === sel.value).map(o => { const c = cat(o.value); const label = c ? catName(c.id) : o.textContent; return { v: o.value, label, kind: c ? c.kind : '', c: !!c, q: plain(label) }; });
   const d = $('#catpick');
   d.innerHTML = `<div class="pk-head"><input type="search" id="pkq" placeholder="Digite para buscar (ex.: comb, frontier)" autocomplete="off" enterkeyhint="done"><button class="btn icon" data-pk="x" aria-label="Fechar">✕</button></div><div class="pk-list" id="pklist"></div>`;
   d.showModal(); renderPicker();
@@ -2541,6 +2547,7 @@ function renderPicker(keepScroll){
     const P = PK.path, at = P.length;
     if (at){ h += `<button class="pk-it pk-up" data-pk="up"><span>‹ ${esc(P.join(SEP))}</span></button>`; }
     else {
+      if (!S.prefs.plano) h += `<div class="pk-plan">O plano de contas por centro de custo ainda não foi aplicado: esta lista ainda é a do Minhas Finanças. <button class="btn small primary" data-pk="plan">Aplicar agora</button></div>`;
       PK.items.filter(it => !it.c && it.v !== '__new' && !/^\s*—/.test(it.label)).forEach(it => add(it));
       const rec = recentIds().map(id => cats.find(it => it.v === id)).filter(Boolean).slice(0, 6);
       if (rec.length){ h += '<div class="pk-sec">Usadas por último</div>'; rec.forEach(it => add(it)); }
@@ -2576,6 +2583,7 @@ $('#catpick').addEventListener('click', e => {
   if (e.target === $('#catpick') || (b && b.dataset.pk === 'x')) $('#catpick').close();
   else if (b && b.dataset.pk === 'v') pickChoose(b.dataset.v);
   else if (b && b.dataset.pk === 'dir') pickDir(b.dataset.d);
+  else if (b && b.dataset.pk === 'plan'){ $('#catpick').close(); if (confirm('Aplicar o plano de contas por centro de custo? Recomendo baixar um backup antes (em Contas e backup). Dá para desfazer logo em seguida.')) applyPlan(); }
   else if (b && b.dataset.pk === 'up'){ PK.path.pop(); PK.hi = 0; renderPicker(); $('#pklist').scrollTop = 0; }
 });
 // intercepta a abertura da lista nativa: mouse, toque (sem ser rolagem) e teclado
