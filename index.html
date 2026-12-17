@@ -251,7 +251,9 @@ dialog{border:1px solid var(--border);border-radius:18px;background:var(--surfac
 #catpick.pk-lm{width:auto;min-width:200px}
 #catpick.pk-lm::backdrop{background:transparent;backdrop-filter:none}
 .pk-lm .pk-list{padding:6px}
-@media (max-width:640px){#catpick.pk-lm{width:100vw}#catpick.pk-lm::backdrop{background:rgba(1,4,10,.6)}.pk-opt{padding:12px 12px;font-size:16px}}
+.pk-list:focus{outline:none}
+#catpick{transition:margin-bottom .15s,max-height .15s}
+@media (max-width:640px){#catpick.pk-lm{width:100vw}#catpick.pk-lm::backdrop{background:rgba(1,4,10,.6)}#catpick .pk-it{padding:13px 12px;font-size:17px}#catpick .pk-sec{font-size:11.5px;padding:14px 12px 6px}.pk-dir .pk-n{font-size:13px}}
 .pk-opt{align-items:center;gap:6px;padding:8px 10px}
 .pk-opt .pk-ck{width:14px;color:var(--accent);font-weight:700;flex:none}
 .pk-opt.cur{color:var(--accent);font-weight:700}
@@ -2704,6 +2706,15 @@ const RECENT_LS = 'financas.recentes';
 const recentIds = () => { try { return JSON.parse(localStorage.getItem(RECENT_LS)) || []; } catch (e) { return []; } };
 function isCatSelect(el){ return !!el && el.tagName === 'SELECT' && !el.disabled && [...el.options].some(o => o.value && cat(o.value)); }
 // qualquer outro <select> (mês, conta, repetir, filtros…): lista própria no tema do app, em vez da lista do sistema
+// celular: o painel de baixo acompanha o teclado (visualViewport) em vez de ficar escondido atrás dele
+function pkFit(){
+  const d = $('#catpick'), vv = window.visualViewport;
+  if (!d.open || !vv || matchMedia('(min-width: 641px)').matches) return;
+  const kb = Math.max(0, innerHeight - vv.height - vv.offsetTop);
+  d.style.marginBottom = kb + 'px';
+  d.style.maxHeight = Math.round(vv.height * (kb > 0 ? .96 : .88)) + 'px';
+}
+if (window.visualViewport){ visualViewport.addEventListener('resize', pkFit); visualViewport.addEventListener('scroll', pkFit); }
 function isPickSelect(el){ return !!el && el.tagName === 'SELECT' && !el.disabled && !el.multiple && el.options.length > 0; }
 function openAnyPicker(sel){ isCatSelect(sel) ? openPicker(sel) : openList(sel); }
 function openList(sel){
@@ -2712,8 +2723,8 @@ function openList(sel){
   PK.hi = Math.max(0, PK.items.findIndex(it => it.v === sel.value));
   const d = $('#catpick'), many = PK.items.length > 12;
   d.className = 'pk-lm'; d.removeAttribute('style');
-  d.innerHTML = (many ? `<div class="pk-head"><input type="search" id="pkq" placeholder="Buscar…" autocomplete="off" enterkeyhint="done"></div>` : '') + `<div class="pk-list" id="pklist"></div>`;
-  d.showModal(); renderPicker();
+  d.innerHTML = (many ? `<div class="pk-head"><input type="search" id="pkq" placeholder="Buscar…" autocomplete="off" enterkeyhint="done"></div>` : '') + `<div class="pk-list" id="pklist" tabindex="-1" autofocus></div>`;
+  d.showModal(); renderPicker(); pkFit();
   // no computador abre logo abaixo do campo (ou acima, se não couber)
   if (matchMedia('(hover: hover) and (min-width: 641px)').matches){
     const rc = sel.getBoundingClientRect(), w = Math.max(rc.width, 200);
@@ -2749,8 +2760,8 @@ function openPicker(sel){
   PK.sel = sel; PK.q = ''; PK.hi = 0; PK.path = [];
   PK.items = [...sel.options].filter(o => !(cat(o.value) || {}).weak || o.value === sel.value).map(o => { const c = cat(o.value); const label = c ? catName(c.id) : o.textContent; return { v: o.value, label, kind: c ? c.kind : '', c: !!c, q: plain(label) }; });
   const d = $('#catpick');
-  d.innerHTML = `<div class="pk-head"><input type="search" id="pkq" placeholder="Digite para buscar (ex.: comb, frontier)" autocomplete="off" enterkeyhint="done"><button class="btn icon" data-pk="x" aria-label="Fechar">✕</button></div><div class="pk-list" id="pklist"></div>`;
-  d.showModal(); renderPicker();
+  d.innerHTML = `<div class="pk-head"><input type="search" id="pkq" placeholder="Digite para buscar (ex.: comb, frontier)" autocomplete="off" enterkeyhint="done"><button class="btn icon" data-pk="x" aria-label="Fechar">✕</button></div><div class="pk-list" id="pklist" tabindex="-1" autofocus></div>`;
+  d.showModal(); renderPicker(); pkFit();
   const q = $('#pkq');
   q.addEventListener('input', () => { PK.q = q.value; PK.hi = 0; renderPicker(); });
   q.addEventListener('keydown', e => {
