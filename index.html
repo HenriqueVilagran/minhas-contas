@@ -158,6 +158,22 @@ select:focus,input:focus{outline:2px solid color-mix(in srgb,var(--accent) 45%,t
 .fill{height:10px;background:var(--s1);border-radius:99px;min-width:3px}
 .fill.pend{background:repeating-linear-gradient(45deg,var(--text-3) 0 2px,transparent 2px 5px)}
 .catrow .val{text-align:right;min-width:140px}
+.budget-empty{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 18px}
+.budrow{display:grid;grid-template-columns:minmax(120px,190px) 1fr auto;gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid var(--surface-3)}
+.budrow .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.budrow .val{text-align:right;min-width:170px}
+.track.bud{position:relative;overflow:visible}
+.track.bud .fill{background:var(--pos)}
+.track.bud .fill.ahead{background:#e0a526}
+.track.bud .fill.over{background:var(--neg)}
+.track.bud .pace{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text);opacity:.55;border-radius:1px}
+.warnc{color:#c98a00}
+.budtot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:10px;font-size:13.5px}
+.budedit{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px 18px}
+.budedit label{display:grid;grid-template-columns:1fr auto 110px;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--surface-3)}
+.budedit label span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.budedit input{width:100%;text-align:right}
+@media (max-width:640px){.budrow{grid-template-columns:1fr auto}.budrow .track{grid-column:1/-1;order:3}.budrow .val{min-width:0}}
 .catrow .val .pct{display:inline-block;min-width:34px;color:var(--text-3);font-size:12px}
 
 /* tabelas */
@@ -742,14 +758,14 @@ function fresh(){
     rules: DEFAULT_RULES.map(([text, categoryId], i) => ({ id: 'r' + i, text, categoryId })) };
 }
 function upgrade(d){
-  d.accountMap ||= {}; d.scheduled ||= []; d.hints ||= {}; d.learned ||= {}; d.rules ||= []; d.accounts ||= {}; d.areas ||= {}; d.catAlias ||= {}; d.prefs ||= {};
+  d.accountMap ||= {}; d.scheduled ||= []; d.hints ||= {}; d.learned ||= {}; d.rules ||= []; d.accounts ||= {}; d.areas ||= {}; d.catAlias ||= {}; d.prefs ||= {}; d.prefs.budgets ||= {};  // orçamento fica nas preferências: versões antigas do app preservam o registro inteiro ao sincronizar
   // pagamento da fatura dentro do PDF do cartão também é "não conta no resumo"
   if (d.categories && d.categories.some(c => c.id === 'fatura') && !d.rules.some(r => r.text === 'DEB AUTOM DE FATURA')) d.rules.push({ id: 'rfat', text: 'DEB AUTOM DE FATURA', categoryId: 'fatura' });
   return d;
 }
 function load(){
   try { const d = JSON.parse(localStorage.getItem(LS)); if (d && Array.isArray(d.transactions)) return upgrade(d); } catch (e) {}
-  return fresh();
+  return upgrade(fresh());
 }
 let S = load();
 function save(){
@@ -1052,7 +1068,7 @@ async function openAttachments(item){
 }
 // ==END ANEXOS==
 
-const UI = { area: S.prefs.area || 'tudo', tab: 'resumo', month: null, pm: '', f: { month: '', acc: '', cat: '', q: '' }, open: new Set(), openG: new Set(), lq: '' };
+const UI = { area: S.prefs.area || 'tudo', tab: 'resumo', month: null, pm: '', budEdit: false, f: { month: '', acc: '', cat: '', q: '' }, open: new Set(), openG: new Set(), lq: '' };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -1421,7 +1437,8 @@ function renameGroup(oldG, newG){
   const n = S.categories.filter(c => c.group === oldG).length;
   for (const c of S.categories) if (c.group === oldG){ if (newG) c.group = newG; else delete c.group; }
   if (newG && S.areas[oldG] && !S.areas[newG]) S.areas[newG] = S.areas[oldG];
-  if (!S.categories.some(c => c.group === oldG)) delete S.areas[oldG];
+  if (newG && S.prefs.budgets[oldG] && !S.prefs.budgets[newG]) S.prefs.budgets[newG] = S.prefs.budgets[oldG];
+  if (!S.categories.some(c => c.group === oldG)){ delete S.areas[oldG]; delete S.prefs.budgets[oldG]; }
   // se agora há duas subcategorias com o mesmo nome no mesmo grupo e tipo, junta
   let merged = 0;
   for (const c of S.categories.filter(c => c.group === newG)){
@@ -1805,6 +1822,7 @@ function vResumo(){
       <div class="kpi"><div class="l"><i style="background:var(--s2)"></i>Saiu</div><div class="v num neg">${money(desp)}</div>${kdelta(desp, pd, false)}</div>
       <div class="kpi"><div class="l">Sobrou no mês</div><div class="v num ${amtCls(rec - desp)}">${money(rec - desp)}</div>${prevM ? kdelta(rec - desp, pr - pd, true) : ''}</div>
     </div>
+    ${vBudget(m, ms, byGroup, cur)}
     <div class="grid2">
       <div class="card"><div class="card-head"><h2>Para onde foi o dinheiro</h2><span class="muted more">${monthLabel(m)}${hasAreas() && UI.area !== 'tudo' ? ' · ' + AREAS[UI.area] : ''} · clique para abrir</span></div>${catRows}
         <p class="muted" style="margin:12px 0 0">Transferências entre suas contas, pagamento de fatura e aplicações não entram aqui, para não contar o mesmo dinheiro duas vezes.</p></div>
@@ -1816,6 +1834,51 @@ function vResumo(){
       </div>
     </div>
     <div class="card"><div class="card-head"><h2>Entradas e saídas mês a mês</h2></div>${trendChart(ms, m)}</div>`;
+}
+// ==ORÇAMENTO== limite mensal por grupo de despesa (as linhas de "Para onde foi o dinheiro")
+const inAreaG = g => UI.area === 'tudo' || !hasAreas() || (S.areas[g] || 'pessoal') === UI.area;
+function expenseGroups(){ return [...new Set(S.categories.filter(c => c.kind === 'despesa').map(c => c.group || c.name))].filter(inAreaG).sort((a, b) => a.localeCompare(b, 'pt')); }
+function budgetAvg(ms, m, byGroup){
+  const i = ms.indexOf(m), prev = ms.slice(i + 1, i + 4).map(byGroup), avg = {};
+  if (!prev.length) return avg;
+  for (const p of prev) for (const [g, v] of Object.entries(p)) avg[g] = (avg[g] || 0) + v.total / prev.length;
+  return avg;
+}
+function vBudget(m, ms, byGroup, cur){
+  const set = Object.entries(S.prefs.budgets).filter(([g, v]) => v > 0 && inAreaG(g) && S.categories.some(c => (c.group || c.name) === g));
+  if (!set.length && !UI.budEdit) return `<div class="card budget-empty"><div><b>Orçamento</b> <span class="muted">Defina quanto quer gastar por mês em cada categoria e acompanhe aqui o quanto falta.</span></div><button class="btn small" data-act="budedit">Definir limites</button></div>`;
+  const avg = budgetAvg(ms, m, byGroup);
+  if (UI.budEdit){
+    const gs = expenseGroups(), nAvg = gs.filter(g => !(S.prefs.budgets[g] > 0) && avg[g] >= 1).length;
+    return `<div class="card"><div class="card-head"><h2>Limites por mês</h2><span class="more"><button class="btn small primary" data-act="budedit">Pronto</button></span></div>
+      <p class="hint">Deixe em branco o que não quer acompanhar. A média é dos 3 meses antes de ${monthLabel(m)}. O limite vale para todos os meses.</p>
+      ${nAvg ? `<button class="btn small" data-act="budavg" style="margin-bottom:10px">Preencher os vazios com a média (${nAvg})</button>` : ''}
+      <div class="budedit">${gs.map(g => `<label><span>${esc(g)}</span><span class="muted num">média ${money(avg[g] || 0)}</span>
+        <input type="text" inputmode="decimal" data-act="budset" data-g="${esc(g)}" value="${S.prefs.budgets[g] > 0 ? String(S.prefs.budgets[g]).replace('.', ',') : ''}" placeholder="sem limite"></label>`).join('')}</div>
+    </div>`;
+  }
+  const today = todayStr(), isNow = m === today.slice(0, 7);
+  const [y, mo] = m.split('-').map(Number), days = new Date(y, mo, 0).getDate(), frac = isNow ? +today.slice(8, 10) / days : 1;
+  let tb = 0, ts = 0;
+  const rows = set.map(([g, lim]) => ({ g, lim, sp: Math.max(0, (cur[g] || {}).total || 0) }))
+    .sort((a, b) => b.sp / b.lim - a.sp / a.lim)
+    .map(({ g, lim, sp }) => {
+      tb += lim; ts += sp;
+      const over = sp > lim + 0.005, ahead = !over && isNow && sp > lim * frac * 1.1 + 1;
+      const st = over ? `<span class="neg">passou ${money(sp - lim)}</span>` : lim - sp < 0.5 ? '<span class="warnc">chegou no limite</span>' : ahead ? `<span class="warnc">falta ${money(lim - sp)}, acima do ritmo</span>` : `<span class="pos">falta ${money(lim - sp)}</span>`;
+      return `<div class="budrow">
+        <div class="name">${esc(g)}</div>
+        <div class="track bud">${isNow ? `<i class="pace" style="left:${(frac * 100).toFixed(1)}%" title="Hoje: ${Math.round(frac * 100)}% do mês"></i>` : ''}<div class="fill ${over ? 'over' : ahead ? 'ahead' : ''}" style="width:${Math.min(100, sp / lim * 100).toFixed(1)}%"></div></div>
+        <div class="val"><span class="num" style="font-weight:600">${money(sp)}</span> <span class="muted num">de ${money(lim)}</span><div class="muted">${st}</div></div>
+      </div>`;
+    }).join('');
+  const pend = (cur.__pend || {}).total || 0;
+  return `<div class="card"><div class="card-head"><h2>Orçamento</h2><span class="muted">${monthLabel(m)}${isNow ? ` · dia ${+today.slice(8, 10)} de ${days}` : ''}</span><span class="more"><button class="btn small" data-act="budedit">Editar limites</button></span></div>
+    ${rows}
+    <div class="budtot"><span>Total dos limites</span><span class="num"><b>${money(ts)}</b> de ${money(tb)} · <span class="${ts > tb ? 'neg' : 'pos'}">${ts > tb ? 'passou ' + money(ts - tb) : 'falta ' + money(tb - ts)}</span></span></div>
+    ${pend >= 1 ? `<p class="muted" style="margin:8px 0 0">${money(pend)} ainda a classificar não entram aqui. <button class="link" data-act="goto" data-tab="pend" data-pm="${m}">Classificar →</button></p>` : ''}
+    ${isNow ? '<p class="muted" style="margin:6px 0 0">A linha fina na barra marca onde o mês está hoje. Barra amarela: gastando mais rápido que o mês anda.</p>' : ''}
+  </div>`;
 }
 function vScheduled(){
   const tdy = todayStr(), lim = addDays(tdy, 45), old = addDays(tdy, -45);
@@ -2120,6 +2183,19 @@ main.addEventListener('click', e => {
   else if (a === 'attview'){ const it = S.transactions.find(x => x.id === id) || S.scheduled.find(x => x.id === id); if (it && it.att) openAttachments(it); }
   else if (a === 'area'){ UI.area = S.prefs.area = b.dataset.a; save(); render(); }
   else if (a === 'catadd-toggle'){ const r = $('#catadd'); r.hidden = !r.hidden; if (!r.hidden) $('#newgroup').focus(); }
+  else if (a === 'budedit'){ UI.budEdit = !UI.budEdit; render(); }
+  else if (a === 'budavg'){
+    const ms = months(), m = UI.month || ms[0], i = ms.indexOf(m), prev = ms.slice(i + 1, i + 4);
+    let n = 0;
+    for (const g of expenseGroups()){
+      if (S.prefs.budgets[g] > 0 || !prev.length) continue;
+      let tot = 0;
+      for (const t of S.transactions) if (prev.includes(t.date.slice(0, 7)) && t.categoryId && countsAsExpense(t) && groupName(t.categoryId) === g) tot -= t.amount;
+      const v = Math.ceil(tot / prev.length / 10) * 10;
+      if (v >= 10){ S.prefs.budgets[g] = v; n++; }
+    }
+    save(); render(); toast(`${n} limite(s) preenchido(s) com a média, arredondada para cima.`);
+  }
   else if (a === 'gopen'){ const g = b.dataset.g; UI.openG.has(g) ? UI.openG.delete(g) : UI.openG.add(g); render(); }
   else if (a === 'accept') assignGroup(key, b.dataset.cat);
   else if (a === 'txaccept'){ setTxCat(id, b.dataset.cat, true); render(); }
@@ -2211,7 +2287,7 @@ main.addEventListener('click', e => {
   else if (a === 'wipe'){
     if (!confirm('Apagar TODOS os dados deste app (lançamentos, contas, o que ele aprendeu)? Recomendo baixar um backup antes.')) return;
     if (!confirm('Tem certeza? Não dá para desfazer.')) return;
-    S = fresh(); save(); UI.tab = 'resumo'; render();
+    S = upgrade(fresh()); save(); UI.tab = 'resumo'; render();
   }
 });
 main.addEventListener('change', e => {
@@ -2222,12 +2298,17 @@ main.addEventListener('change', e => {
     if (!v){ el.value = ''; return; }
   }
   if (a === 'month'){ UI.month = v; render(); }
+  else if (a === 'budset'){
+    const g = el.dataset.g, n = num(/^\s*\d{1,3}(\.\d{3})+\s*$/.test(v) ? v.replace(/\./g, '') : v);  // "1.000" é mil
+    if (!v.trim() || !(n > 0)){ delete S.prefs.budgets[g]; el.value = ''; } else { S.prefs.budgets[g] = Math.abs(n); el.value = String(S.prefs.budgets[g]).replace('.', ','); }
+    save();
+  }
   else if (a === 'pmonth'){ UI.pm = v; render(); scrollTo(0, 0); }
   else if (a === 'gcat' && v) assignGroup(el.dataset.key, v);
   else if (a === 'tcat' && v){ setTxCat(el.dataset.id, v, false); render(); }
   else if (a === 'txcat'){ setTxCat(el.dataset.id, v, true); if (el.value === '__new') renderTxList(); }
   else if (a === 'f'){ UI.f[el.dataset.f] = v; renderTxList(); }
-  else if (a === 'catname'){ const c = cat(el.dataset.id); if (c && v.trim()){ c.name = v.trim(); save(); } }
+  else if (a === 'catname'){ const c = cat(el.dataset.id); if (c && v.trim()){ const old = c.name; c.name = v.trim(); if (!c.group && S.prefs.budgets[old] != null){ S.prefs.budgets[c.name] ??= S.prefs.budgets[old]; delete S.prefs.budgets[old]; } save(); } }
   else if (a === 'catgroup'){ const c = cat(el.dataset.id); if (c){ if (v.trim()) c.group = v.trim(); else delete c.group; save(); } }
   else if (a === 'catmerge' && v){
     const from = el.dataset.id;
