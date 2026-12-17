@@ -161,6 +161,16 @@ select:focus,input:focus{outline:2px solid color-mix(in srgb,var(--accent) 45%,t
 .catrow .val{text-align:right;min-width:140px}
 .plan-map td{padding:4px 8px 4px 0;font-size:13px}
 .plan summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:13.5px}
+.nowrap{white-space:nowrap;display:inline-flex;gap:6px;align-items:center}
+.split-sum{display:flex;flex-wrap:wrap;gap:4px 10px;background:var(--surface-2);border:1px dashed var(--border);border-radius:9px;padding:5px 9px;color:var(--text);cursor:pointer;text-align:left;font-size:12.5px;max-width:300px}
+.split-sum:hover{border-color:var(--accent)}
+.split-rows{display:grid;gap:8px}
+.split-row{display:grid;grid-template-columns:1fr 110px 34px;gap:8px;align-items:center}
+.split-row select{min-width:0}
+.split-row input{text-align:right}
+.split-st{font-size:13.5px;font-weight:600}
+@media (max-width:640px){.split-row{grid-template-columns:1fr 82px 30px;gap:6px}}
+.split-st.ok{color:var(--pos)} .split-st.bad{color:var(--neg)}
 .budget-empty{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 18px}
 .budrow{display:grid;grid-template-columns:minmax(120px,190px) 1fr auto;gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid var(--surface-3)}
 .budrow .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1151,6 +1161,11 @@ const amtCls = v => v < 0 ? 'neg' : 'pos';
 const isWeak = id => !!(cat(id) || {}).weak;
 const classify = tx => classifyWith(S, tx);
 function applyClass(tx){ const r = classify(tx); tx.categoryId = r.categoryId; tx.status = r.status; tx.suggestedId = r.suggestedId || null; }
+// rateio: um lançamento dividido em partes (t.splits = [{ categoryId, amount }]). t.categoryId fica com a maior parte.
+// Nos totais cada parte conta na sua categoria; versões antigas do app só enxergam a categoria principal.
+const parts = t => t.splits && t.splits.length > 1 ? t.splits.map(p => ({ ...t, categoryId: p.categoryId, amount: p.amount, splits: null, part: true })) : [t];
+const allParts = () => S.transactions.flatMap(parts);
+const parseBR = v => num(/^\s*-?\d{1,3}(\.\d{3})+\s*$/.test(String(v)) ? String(v).replace(/\./g, '') : v);
 function reapplyPending(){ for (const t of S.transactions) if (!t.categoryId) applyClass(t); }
 function months(){ return [...new Set(S.transactions.map(t => t.date.slice(0, 7)))].sort().reverse(); }
 const isNeutral = t => t.categoryId && (cat(t.categoryId) || {}).kind === 'neutro';
@@ -1485,7 +1500,7 @@ function acceptAllSuggestions(){
 }
 function setTxCat(id, catId, learn){
   const tx = S.transactions.find(t => t.id === id); if (!tx) return;
-  tx.categoryId = catId || null; tx.status = catId ? 'manual' : 'pendente';
+  tx.categoryId = catId || null; tx.status = catId ? 'manual' : 'pendente'; delete tx.splits;
   if (!catId || !learn || tx.generic){ save(); updateBadge(); return; }
   if (!learnKey(tx, catId)){ save(); updateBadge(); toast(MIXED_MSG(tx.key)); return; }
   S.transactions.filter(t => t.key === tx.key && !t.categoryId).forEach(t => { t.categoryId = catId; t.status = 'auto'; });
@@ -1503,7 +1518,7 @@ function undoable(){
 }
 function mergeCat(from, to){
   let n = 0;
-  for (const t of S.transactions){ if (t.categoryId === from){ t.categoryId = to; n++; } if (t.suggestedId === from) t.suggestedId = to; }
+  for (const t of S.transactions){ if (t.categoryId === from){ t.categoryId = to; n++; } if (t.suggestedId === from) t.suggestedId = to; for (const p of t.splits || []) if (p.categoryId === from) p.categoryId = to; }
   for (const x of S.scheduled) if (x.categoryId === from) x.categoryId = to;
   for (const r of S.rules) if (r.categoryId === from) r.categoryId = to;
   for (const m of [S.learned, S.hints, S.catAlias]) for (const k in m) if (m[k] === from) m[k] = to;
@@ -1532,7 +1547,7 @@ function bulkSetCat(ids, to){
   const set = new Set(ids), keyAll = {};
   for (const t of S.transactions) if (!t.generic){ keyAll[t.key] ||= [0, 0]; keyAll[t.key][0]++; if (set.has(t.id)) keyAll[t.key][1]++; }
   let n = 0;
-  for (const t of S.transactions) if (set.has(t.id)){ t.categoryId = to; t.status = 'manual'; t.suggestedId = null; n++; }
+  for (const t of S.transactions) if (set.has(t.id)){ t.categoryId = to; t.status = 'manual'; t.suggestedId = null; delete t.splits; n++; }
   // aprende só fornecedores que foram movidos por inteiro (não confunde quem tem lançamentos em categorias diferentes)
   for (const [k, [all, moved]] of Object.entries(keyAll)) if (moved && moved === all){ S.learned[k] = to; delete S.hints[k]; }
   return n;
@@ -1957,7 +1972,7 @@ function catOptions(sel, amount, placeholder){
     for (const g of Object.keys(groups).sort((a, b) => a.localeCompare(b, 'pt'))){
       const label = g ? g + (k === 'receita' ? ' (receita)' : k === 'neutro' ? ' (não conta)' : '') : kl[k];
       h += `<optgroup label="${esc(label)}">` + groups[g].sort((a, b) => a.name.localeCompare(b.name, 'pt'))
-        .map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('') + '</optgroup>';
+        .map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(splitPath(c.group).length > 1 ? shortCat(c.id) : c.name)}</option>`).join('') + '</optgroup>';
     }
   }
   return h + '<option value="__new">+ Nova categoria…</option>';
@@ -2003,13 +2018,14 @@ function vResumo(){
   const ms = months();
   if (!UI.month || !ms.includes(UI.month)) UI.month = ms[0];
   const m = UI.month, prevM = ms[ms.indexOf(m) + 1];
-  const totals = mm => { let r = 0, d = 0; for (const t of S.transactions) if (t.date.startsWith(mm) && inArea(t)){ const [a, b] = flowOf(t); r += a; d += b; } return [r, d]; };
-  const inM = S.transactions.filter(t => t.date.startsWith(m) && inArea(t));
+  const TP = allParts();
+  const totals = mm => { let r = 0, d = 0; for (const t of TP) if (t.date.startsWith(mm) && inArea(t)){ const [a, b] = flowOf(t); r += a; d += b; } return [r, d]; };
+  const inM = TP.filter(t => t.date.startsWith(m) && inArea(t));
   const [rec, desp] = totals(m), [pr, pd] = prevM ? totals(prevM) : [null, null];
   const pend = inM.filter(t => !t.categoryId);
   const byGroup = mm => {
     const r = {};
-    for (const t of S.transactions) if (t.date.startsWith(mm) && countsAsExpense(t) && inArea(t)){
+    for (const t of TP) if (t.date.startsWith(mm) && countsAsExpense(t) && inArea(t)){
       const g = t.categoryId ? groupName(t.categoryId) : '__pend', s = t.categoryId || '__pend';
       r[g] ||= { total: 0, subs: {} }; r[g].total -= t.amount; r[g].subs[s] = (r[g].subs[s] || 0) - t.amount;
     }
@@ -2136,7 +2152,7 @@ function trendChart(ms, m){
   const list = ms.slice(ms.indexOf(m), ms.indexOf(m) + 12).reverse();
   const data = list.map(mm => {
     let r = 0, d = 0;
-    for (const t of S.transactions) if (t.date.startsWith(mm) && inArea(t)){ const [a, b] = flowOf(t); r += a; d += b; }
+    for (const t of allParts()) if (t.date.startsWith(mm) && inArea(t)){ const [a, b] = flowOf(t); r += a; d += b; }
     return { m: mm, r, d };
   });
   const W = 760, H = 230, L = 64, B = 26, T = 10, R = 8;
@@ -2195,7 +2211,7 @@ function pendingGroups(month){
 function txRow(t, placeholder){
   return `<tr><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(accName(t.accountId))}</div></td><td class="r num c-v ${amtCls(t.amount)}">${money(t.amount)}</td>
     <td class="r">${t.suggestedId ? `<button class="chip" data-act="txaccept" data-id="${esc(t.id)}" data-cat="${esc(t.suggestedId)}" title="${esc(catName(t.suggestedId))}">✓ ${esc(shortCat(t.suggestedId))}</button>` : ''}${t.generic ? '' : altCats(t.key, t.suggestedId).map(id => ` <button class="chip alt" data-act="txaccept" data-id="${esc(t.id)}" data-cat="${esc(id)}" title="${esc(catName(id))}">${esc(shortCat(id))}</button>`).join('')}</td>
-    <td class="r"><select data-act="tcat" data-id="${esc(t.id)}" data-amt="${t.amount}">${catOptions(null, t.amount, placeholder)}</select></td></tr>`;
+    <td class="r"><span class="nowrap"><select data-act="tcat" data-id="${esc(t.id)}" data-amt="${t.amount}">${catOptions(null, t.amount, placeholder)}</select> <button class="btn small icon" data-act="split" data-id="${esc(t.id)}" title="Ratear em mais de uma categoria">✂</button></span></td></tr>`;
 }
 function vPend(){
   if (!S.transactions.length) return emptyState();
@@ -2230,6 +2246,7 @@ function vPend(){
             ${g.suggestedId ? `<button class="chip" data-act="accept" data-key="${esc(g.key)}" data-cat="${esc(g.suggestedId)}" title="Sugestão pelo seu histórico: ${esc(catName(g.suggestedId))}">✓ ${esc(shortCat(g.suggestedId))}</button>` : ''}
             ${g.txs.length === 1 ? altCats(g.key, g.suggestedId).map(id => `<button class="chip alt" data-act="accept" data-key="${esc(g.key)}" data-cat="${esc(id)}" title="${esc(catName(id))}">${esc(shortCat(id))}</button>`).join('') : ''}
             <select data-act="gcat" data-key="${esc(g.key)}" data-amt="${g.total}">${catOptions(null, g.total)}</select>
+            ${g.txs.length === 1 ? `<button class="btn small icon" data-act="split" data-id="${esc(g.txs[0].id)}" title="Ratear em mais de uma categoria (ex.: R$ 200 de combustível + R$ 25 de cigarro)">✂</button>` : ''}
           </div>
         </div>
         ${open ? `<div class="g-body"><table class="stack">${g.txs.map(t => txRow(t, 'só este…')).join('')}</table>
@@ -2257,7 +2274,7 @@ function renderTxList(){
   const f = UI.f, q = plain(f.q);
   const list = S.transactions.filter(t =>
     (!f.month || t.date.startsWith(f.month)) && (!f.acc || t.accountId === f.acc) &&
-    (!f.cat || (f.cat === '__pend' ? !t.categoryId : t.categoryId === f.cat)) &&
+    (!f.cat || (f.cat === '__pend' ? !t.categoryId : t.categoryId === f.cat || (t.splits || []).some(p => p.categoryId === f.cat))) &&
     (!q || plain(t.desc + ' ' + (t.memo || '') + ' ' + (t.bankDesc || '')).includes(q)));
   const tot = list.reduce((s, t) => s + t.amount, 0);
   const shown = list.slice(0, 600);
@@ -2269,16 +2286,79 @@ function renderTxList(){
     `<div class="card" style="padding:6px 10px"><table class="stack">
     <tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="r">Valor</th></tr>
     ${shown.map(t => `<tr><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(accName(t.accountId))}${how[t.status] ? `<span class="tag">${how[t.status]}</span>` : ''}${t.ofxId ? '<span class="tag">✓ conferido no extrato</span>' : ''}${t.att && t.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(t.id)}">${t.att.map(attIcon).join('')} ver</button>` : ''}${t.memo ? ' · ' + esc(t.memo) : ''}</div></td>
-      <td><select data-act="txcat" data-id="${esc(t.id)}" data-amt="${t.amount}" style="max-width:260px">${catOptions(t.categoryId, t.amount, 'A classificar')}</select></td>
+      <td>${splitCell(t)}</td>
       <td class="r num c-v ${amtCls(t.amount)}">${money(t.amount)}${t.src === 'manual' ? ` <button class="btn small danger" data-act="txdel" data-id="${esc(t.id)}" title="Excluir este lançamento manual">✕</button>` : ''}</td></tr>`).join('')}
     </table>
     <p class="muted" style="padding:6px 8px">${list.length} lançamento(s)${list.length > shown.length ? ` (mostrando ${shown.length}; use os filtros)` : ''} · soma <b class="num ${amtCls(tot)}">${money(tot)}</b></p></div>`;
 }
 
+function splitCell(t){
+  if (t.splits && t.splits.length > 1) return `<button class="split-sum" data-act="split" data-id="${esc(t.id)}" title="Editar rateio">✂ ${t.splits.map(p => `<span>${esc(shortCat(p.categoryId))} <b class="num">${money(Math.abs(p.amount))}</b></span>`).join('')}</button>`;
+  return `<span class="nowrap"><select data-act="txcat" data-id="${esc(t.id)}" data-amt="${t.amount}" style="max-width:230px">${catOptions(t.categoryId, t.amount, 'A classificar')}</select> <button class="btn small icon" data-act="split" data-id="${esc(t.id)}" title="Ratear em mais de uma categoria">✂</button></span>`;
+}
+function openSplit(id){
+  const t = S.transactions.find(x => x.id === id); if (!t) return;
+  const sign = t.amount < 0 ? -1 : 1, total = Math.abs(t.amount);
+  let rows = t.splits && t.splits.length > 1 ? t.splits.map(p => ({ c: p.categoryId, v: Math.abs(p.amount) }))
+    : [{ c: t.categoryId || t.suggestedId || '', v: total }, { c: '', v: 0 }];
+  const dlg = $('#dlg');
+  const sum = () => round2(rows.reduce((a, r) => a + (r.v || 0), 0));
+  const draw = () => {
+    const left = round2(total - sum()), ok = Math.abs(left) < 0.005 && rows.length >= 2 && rows.every(r => r.c && r.v > 0);
+    dlg.innerHTML = `<form id="fsplit"><h2>Ratear lançamento</h2>
+      <div class="muted">${esc(t.desc)} · ${fmtDate(t.date)} · <b class="num ${amtCls(t.amount)}">${money(t.amount)}</b></div>
+      <div class="split-rows">${rows.map((r, i) => `<div class="split-row">
+        <select data-i="${i}" data-amt="${t.amount}">${catOptions(r.c || null, t.amount, '— categoria —')}</select>
+        <input type="text" inputmode="decimal" data-i="${i}" value="${r.v ? String(r.v).replace('.', ',') : ''}" placeholder="0,00">
+        ${rows.length > 2 ? `<button type="button" class="btn small icon danger" data-x="del" data-i="${i}" title="Tirar esta parte">✕</button>` : '<span></span>'}</div>`).join('')}</div>
+      <button type="button" class="btn small" data-x="add" style="justify-self:start">+ Outra parte</button>
+      <div class="split-st ${ok ? 'ok' : Math.abs(left) >= 0.005 ? 'bad' : 'muted'}">${Math.abs(left) < 0.005 ? (ok ? '✓ A soma confere.' : 'Escolha a categoria de cada parte.') : left > 0 ? `Falta distribuir ${money(left)}.` : `Passou ${money(-left)} do valor.`}</div>
+      <p class="hint" style="margin:0">Digite o valor das outras partes: a primeira fica com o que sobra. O rateio vale só para este lançamento; o app não decora.</p>
+      <div class="row" style="justify-content:flex-end">${t.splits ? '<button type="button" class="btn" data-x="undo" style="margin-right:auto">Desfazer rateio</button>' : ''}
+        <button type="button" class="btn" data-x="close">Cancelar</button><button type="submit" class="btn primary"${ok ? '' : ' disabled'}>Salvar</button></div></form>`;
+  };
+  dlg.oninput = e => {
+    const el = e.target; if (el.tagName !== 'INPUT') return;
+    const i = +el.dataset.i, v = parseBR(el.value); rows[i].v = isNaN(v) ? 0 : Math.abs(v);
+    if (i > 0){ const rest = round2(total - rows.slice(1).reduce((a, r) => a + (r.v || 0), 0)); if (rest >= 0) rows[0].v = rest; }
+    const first = dlg.querySelector('input[data-i="0"]'); if (i > 0 && first) first.value = rows[0].v ? String(rows[0].v).replace('.', ',') : '';
+    const left = round2(total - sum()), ok = Math.abs(left) < 0.005 && rows.length >= 2 && rows.every(r => r.c && r.v > 0);
+    const st = dlg.querySelector('.split-st'); st.className = 'split-st ' + (ok ? 'ok' : Math.abs(left) >= 0.005 ? 'bad' : 'muted');
+    st.textContent = Math.abs(left) < 0.005 ? (ok ? '✓ A soma confere.' : 'Escolha a categoria de cada parte.') : left > 0 ? `Falta distribuir ${money(left)}.` : `Passou ${money(-left)} do valor.`;
+    dlg.querySelector('button[type=submit]').disabled = !ok;
+  };
+  dlg.onchange = e => {
+    const el = e.target; if (el.tagName !== 'SELECT') return;
+    let v = el.value; if (v === '__new'){ v = newCategory(t.amount) || ''; }
+    rows[+el.dataset.i].c = v; draw();
+  };
+  dlg.onclick = e => {
+    const b = e.target.closest('[data-x]'); if (!b) return;
+    const x = b.dataset.x;
+    if (x === 'add'){ rows.push({ c: '', v: 0 }); draw(); const ins = dlg.querySelectorAll('input[data-i]'); ins[ins.length - 1].focus(); }
+    else if (x === 'del'){ rows.splice(+b.dataset.i, 1); draw(); }
+    else if (x === 'close') dlg.close();
+    else if (x === 'undo'){ delete t.splits; save(); dlg.close(); render(); toast('Rateio desfeito: o lançamento ficou todo em ' + catName(t.categoryId) + '.'); }
+  };
+  dlg.onsubmit = e => {
+    e.preventDefault();
+    const by = {}; for (const r of rows) if (r.c && r.v > 0) by[r.c] = round2((by[r.c] || 0) + r.v);
+    const ps = Object.entries(by).map(([categoryId, v]) => ({ categoryId, amount: round2(sign * v) })).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+    if (!ps.length) return;
+    t.categoryId = ps[0].categoryId; t.status = 'manual'; t.suggestedId = null;
+    if (ps.length > 1) t.splits = ps; else delete t.splits;
+    save(); dlg.close(); render();
+    toast(ps.length > 1 ? `Rateado: ${ps.map(p => `${shortCat(p.categoryId)} ${money(Math.abs(p.amount))}`).join(' + ')}.` : 'Lançamento todo em ' + catName(t.categoryId) + '.');
+  };
+  // os manipuladores valem só enquanto o rateio está aberto (o mesmo diálogo serve a outras telas)
+  dlg.onclose = () => { dlg.oninput = dlg.onchange = dlg.onclick = dlg.onsubmit = dlg.onclose = null; };
+  draw(); dlg.showModal();
+  const second = dlg.querySelector('input[data-i="1"]'); if (second && matchMedia('(hover: hover)').matches) second.focus();
+}
 function vCat(){
   const kinds = { despesa: 'Despesa', receita: 'Receita', neutro: 'Não conta no resumo' };
   const count = {}, sum = {}, since = addDays(todayStr(), -365);
-  S.transactions.forEach(t => { if (t.categoryId){ count[t.categoryId] = (count[t.categoryId] || 0) + 1; if (t.date >= since) sum[t.categoryId] = (sum[t.categoryId] || 0) + t.amount; } });
+  allParts().forEach(t => { if (t.categoryId){ count[t.categoryId] = (count[t.categoryId] || 0) + 1; if (t.date >= since) sum[t.categoryId] = (sum[t.categoryId] || 0) + t.amount; } });
   const areaSel = (g, extra = '') => `<select data-act="grparea" data-g="${esc(g)}" title="Área" ${extra}>${Object.entries(AREAS).map(([k, l]) => `<option value="${k}"${(S.areas[g] || 'pessoal') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
   const catRow = c => `<tr>
       <td><input type="text" value="${esc(c.name)}" data-act="catname" data-id="${esc(c.id)}"></td>
@@ -2509,6 +2589,7 @@ main.addEventListener('click', e => {
   else if (a === 'area'){ UI.area = S.prefs.area = b.dataset.a; save(); render(); }
   else if (a === 'catadd-toggle'){ const r = $('#catadd'); r.hidden = !r.hidden; if (!r.hidden) $('#newgroup').focus(); }
   else if (a === 'plano'){ if (confirm('Aplicar o plano de contas por centro de custo? Dá para desfazer logo em seguida.')) applyPlan(); }
+  else if (a === 'split') openSplit(id);
   else if (a === 'budedit'){ UI.budEdit = !UI.budEdit; render(); }
   else if (a === 'budavg'){
     const ms = months(), m = UI.month || ms[0], i = ms.indexOf(m), prev = ms.slice(i + 1, i + 4);
@@ -2516,7 +2597,7 @@ main.addEventListener('click', e => {
     for (const g of expenseGroups()){
       if (S.prefs.budgets[g] > 0 || !prev.length) continue;
       let tot = 0;
-      for (const t of S.transactions) if (prev.includes(t.date.slice(0, 7)) && t.categoryId && countsAsExpense(t) && groupName(t.categoryId) === g) tot -= t.amount;
+      for (const t of allParts()) if (prev.includes(t.date.slice(0, 7)) && t.categoryId && countsAsExpense(t) && groupName(t.categoryId) === g) tot -= t.amount;
       const v = Math.ceil(tot / prev.length / 10) * 10;
       if (v >= 10){ S.prefs.budgets[g] = v; n++; }
     }
@@ -2567,7 +2648,7 @@ main.addEventListener('click', e => {
     for (const k in S.hints) if (S.hints[k] === id) delete S.hints[k];
     for (const k in S.catAlias) if (S.catAlias[k] === id) delete S.catAlias[k];
     S.scheduled.forEach(x => { if (x.categoryId === id) x.categoryId = null; });
-    S.transactions.forEach(t => { if (t.categoryId === id) t.categoryId = null; });
+    S.transactions.forEach(t => { if (t.categoryId === id || (t.splits || []).some(p => p.categoryId === id)){ t.categoryId = null; delete t.splits; } });
     reapplyPending(); save(); render();
   }
   else if (a === 'ruleadd'){
@@ -2604,7 +2685,7 @@ main.addEventListener('click', e => {
   else if (a === 'restore') $('#restore').click();
   else if (a === 'csv'){
     const q = v => '"' + String(v).replace(/"/g, '""') + '"';
-    const lines = [['Data','Conta','Descrição','Grupo','Categoria','Valor'].join(';')].concat(S.transactions.map(t => {
+    const lines = [['Data','Conta','Descrição','Grupo','Categoria','Valor'].join(';')].concat(allParts().map(t => {
       const c = cat(t.categoryId);
       return [fmtDate(t.date), q(accName(t.accountId)), q(t.desc), q(c ? c.group || '' : ''), q(c ? c.name : 'A classificar'), t.amount.toFixed(2).replace('.', ',')].join(';');
     }));
