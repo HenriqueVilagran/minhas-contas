@@ -237,6 +237,7 @@ dialog{border:1px solid var(--border);border-radius:18px;background:var(--surfac
 .pk-head{display:flex;gap:8px;padding:12px;border-bottom:1px solid var(--border)}
 .pk-head input{flex:1;font-size:16px;padding:10px 12px}
 .pk-list{overflow:auto;padding:6px 6px 10px;flex:1 1 auto;min-height:0;-webkit-overflow-scrolling:touch}
+@media (max-width:640px){#catpick .pk-head{flex:none}#catpick .pk-list{flex:1 1 0;min-height:0;padding-bottom:calc(10px + env(safe-area-inset-bottom))}#catpick{padding-bottom:0}}
 .pk-sec{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3);padding:10px 10px 4px}
 .pk-it{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;background:none;border:0;border-radius:9px;padding:9px 10px;color:var(--text);cursor:pointer;font-size:14px}
 .pk-it:hover,.pk-it.hi{background:var(--accent-2)}
@@ -261,7 +262,7 @@ dialog{border:1px solid var(--border);border-radius:18px;background:var(--surfac
 .pk-opt:disabled{opacity:.4;cursor:default}
 .pk-empty{padding:16px 10px;color:var(--text-2)}
 mark{background:color-mix(in srgb,var(--accent) 25%,transparent);color:inherit;border-radius:3px;padding:0 1px}
-@media (max-width:640px){#catpick{margin:auto auto 0;width:100vw;max-width:100vw;border-radius:18px 18px 0 0;max-height:88vh;overflow:hidden}#catpick:not(.pk-lm) .pk-list{min-height:min(320px,50vh)}}
+@media (max-width:640px){#catpick{margin:auto auto 0;width:100vw;max-width:100vw;border-radius:18px 18px 0 0;max-height:88vh;overflow:hidden}}
 dialog::backdrop{background:rgba(10,15,25,.45);backdrop-filter:blur(2px)}
 dialog form{padding:20px 22px;display:grid;gap:13px}
 dialog h2{margin:0;font-size:18px}
@@ -2709,10 +2710,15 @@ function isCatSelect(el){ return !!el && el.tagName === 'SELECT' && !el.disabled
 // celular: o painel de baixo acompanha o teclado (visualViewport) em vez de ficar escondido atrás dele
 function pkFit(){
   const d = $('#catpick'), vv = window.visualViewport;
-  if (!d.open || !vv || matchMedia('(min-width: 641px)').matches) return;
-  const kb = Math.max(0, innerHeight - vv.height - vv.offsetTop);
-  d.style.marginBottom = kb + 'px';
-  d.style.maxHeight = Math.round(vv.height * (kb > 0 ? .96 : .88)) + 'px';
+  if (!d.open || matchMedia('(min-width: 641px)').matches) return;
+  // altura e posição explícitas, pela área visível da tela (o iPhone não calcula sozinho a altura da lista e ela "vazava")
+  const vh = vv ? vv.height : innerHeight, top0 = vv ? vv.offsetTop : 0;
+  const kb = vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
+  const max = Math.round(vh * (kb > 0 ? .94 : .88));
+  const L = $('#pklist'), H = d.querySelector('.pk-head');
+  let h = max;
+  if (PK.mode === 'list' && L){ const natural = (H ? H.offsetHeight : 0) + L.scrollHeight + 2 + (kb > 0 ? 0 : 34); h = Math.min(max, natural); }
+  d.style.cssText = `position:fixed;margin:0;left:0;right:0;bottom:auto;top:${Math.round(top0 + vh - h)}px;height:${h}px;max-height:${h}px`;
 }
 if (window.visualViewport){ visualViewport.addEventListener('resize', pkFit); visualViewport.addEventListener('scroll', pkFit); }
 function isPickSelect(el){ return !!el && el.tagName === 'SELECT' && !el.disabled && !el.multiple && el.options.length > 0; }
@@ -2734,7 +2740,7 @@ function openList(sel){
     }
   }
   const q = $('#pkq');
-  if (q){ q.addEventListener('input', () => { PK.q = q.value; PK.hi = 0; renderPicker(); }); if (matchMedia('(hover: hover)').matches) q.focus(); }
+  if (q){ q.addEventListener('input', () => { PK.q = q.value; PK.hi = 0; renderPicker(); pkFit(); }); if (matchMedia('(hover: hover)').matches) q.focus(); }
   const cur = d.querySelector('.pk-it.hi'); if (cur) cur.scrollIntoView({ block: 'nearest' });
 }
 $('#catpick').addEventListener('keydown', e => {
