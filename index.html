@@ -2806,7 +2806,7 @@ function renderTxList(){
     <tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="r">Valor</th></tr>
     ${shown.map(t => `<tr><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(accName(t.accountId))}${how[t.status] ? `<span class="tag">${how[t.status]}</span>` : ''}${t.ofxId ? '<span class="tag">✓ conferido no extrato</span>' : ''}${t.att && t.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(t.id)}">${t.att.map(attIcon).join('')} ver</button>` : ''}${t.memo ? ' · ' + esc(t.memo) : ''}</div></td>
       <td>${splitCell(t)}</td>
-      <td class="r num c-v ${amtCls(t.amount)}">${money(t.amount)}${t.src === 'manual' ? ` <button class="btn small danger" data-act="txdel" data-id="${esc(t.id)}" title="Excluir este lançamento manual">✕</button>` : ''}</td></tr>`).join('')}
+      <td class="r num c-v ${amtCls(t.amount)}">${money(t.amount)}${t.src !== 'ofx' && !t.ofxId ? ` <button class="btn small danger" data-act="txdel" data-id="${esc(t.id)}" title="Excluir este lançamento (lançado à mão ou do histórico; o que veio do extrato do banco não sai)">✕</button>` : ''}</td></tr>`).join('')}
     </table>
     <p class="muted" style="padding:6px 8px">${list.length} lançamento(s)${list.length > shown.length ? ` (mostrando ${shown.length}; use os filtros)` : ''} · soma <b class="num ${amtCls(tot)}">${money(tot)}</b></p></div>`;
 }
