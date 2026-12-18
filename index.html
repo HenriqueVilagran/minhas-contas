@@ -1547,6 +1547,16 @@ function applyClass(tx){ const r = classify(tx); tx.categoryId = r.categoryId; t
 // Nos totais cada parte conta na sua categoria; versões antigas do app só enxergam a categoria principal.
 const parts = t => t.splits && t.splits.length > 1 ? t.splits.map(p => ({ ...t, categoryId: p.categoryId, amount: p.amount, splits: null, part: true })) : [t];
 const allParts = () => S.transactions.flatMap(parts);
+// meses futuros: o que está previsto (compromissos e recebimentos agendados) faz o papel dos lançamentos
+const curMonth = () => todayStr().slice(0, 7);
+const futureParts = () => { const c = curMonth(); return S.scheduled.filter(s => s.due && s.due.slice(0, 7) > c).flatMap(s => parts({ ...s, date: s.due, prev: true })); };
+const partsPlus = () => allParts().concat(futureParts());
+function resumoMonths(){
+  const c = curMonth(), set = new Set(months()); set.add(c);
+  for (let i = 1; i <= 12; i++) set.add(addMonths(c + '-01', i).slice(0, 7));   // sempre dá para olhar o próximo ano
+  for (const s of S.scheduled) if (s.due && s.due.slice(0, 7) > c) set.add(s.due.slice(0, 7));
+  return [...set].sort().reverse();
+}
 const parseBR = v => num(/^\s*-?\d{1,3}(\.\d{3})+\s*$/.test(String(v)) ? String(v).replace(/\./g, '') : v);
 function reapplyPending(){ for (const t of S.transactions) if (!t.categoryId) applyClass(t); }
 function months(){ return [...new Set(S.transactions.map(t => t.date.slice(0, 7)))].sort().reverse(); }
@@ -2898,15 +2908,16 @@ function vDrill(k){
       + `<h3 class="drill-sub">Dia a dia</h3>` + (daily ? `<div class="card" style="padding:6px 10px"><table class="stack"><tr><th>Data</th><th>Compromisso</th><th class="r">Valor</th><th class="r">Saldo previsto</th></tr>${daily}</table></div>` : table('', 'Nenhum compromisso previsto nos próximos 30 dias.'));
   }
   // entrou / saiu / sobrou: lançamentos do mês escolhido (e da área escolhida)
-  const ms = months(), m = UI.month && ms.includes(UI.month) ? UI.month : ms[0];
-  const inM = allParts().filter(t => t.date.startsWith(m) && inArea(t));
+  const ms = resumoMonths(), m = UI.month && ms.includes(UI.month) ? UI.month : curMonth();
+  const inM = partsPlus().filter(t => t.date.startsWith(m) && inArea(t));
   const ins = inM.filter(t => flowOf(t)[0]), outs = inM.filter(t => flowOf(t)[1]);
   const rec = ins.reduce((a, t) => a + flowOf(t)[0], 0), desp = outs.reduce((a, t) => a + flowOf(t)[1], 0);
   const sub = monthLabel(m) + (hasAreas() && UI.area !== 'tudo' ? ' · ' + AREAS[UI.area] : '');
   const nt = '<p class="muted">Transferências entre suas contas, pagamento de fatura e aplicações não entram, para não contar o mesmo dinheiro duas vezes.</p>';
-  if (k === 'entrou') return head('Entrou', `${sub} · ${ins.length} lançamento(s)`, money(rec), 'pos') + table(grouped(ins, t => flowOf(t)[0], 1), 'Nada entrou neste mês.') + nt;
-  if (k === 'saiu') return head('Saiu', `${sub} · ${outs.length} lançamento(s)`, money(-desp), 'neg') + table(grouped(outs, t => flowOf(t)[1], -1), 'Nada saiu neste mês.') + nt;
-  return head('Sobrou no mês', `${sub} · entrou − saiu`, money(rec - desp), rec - desp < 0 ? 'neg' : 'pos')
+  const fut = m > curMonth();
+  if (k === 'entrou') return head(fut ? 'Vai entrar (previsto)' : 'Entrou', `${sub} · ${ins.length} lançamento(s)`, money(rec), 'pos') + table(grouped(ins, t => flowOf(t)[0], 1), 'Nada entrou neste mês.') + nt;
+  if (k === 'saiu') return head(fut ? 'Vai sair (previsto)' : 'Saiu', `${sub} · ${outs.length} lançamento(s)`, money(-desp), 'neg') + table(grouped(outs, t => flowOf(t)[1], -1), 'Nada saiu neste mês.') + nt;
+  return head(fut ? 'Deve sobrar no mês (previsto)' : 'Sobrou no mês', `${sub} · entrou − saiu`, money(rec - desp), rec - desp < 0 ? 'neg' : 'pos')
     + table(`<tr><td class="c-d">Entrou</td><td class="r num pos">${money(rec)}</td></tr><tr><td class="c-d">− Saiu</td><td class="r num neg">${money(-desp)}</td></tr><tr class="drill-grp"><td class="c-d"><b>= Sobrou</b></td><td class="r num ${amtCls(rec - desp)}"><b>${money(rec - desp)}</b></td></tr>`)
     + `<h3 class="drill-sub">Entradas por categoria</h3>` + table(grouped(ins, t => flowOf(t)[0], 1, false), 'Nada entrou neste mês.')
     + `<h3 class="drill-sub">Saídas por categoria</h3>` + table(grouped(outs, t => flowOf(t)[1], -1, false), 'Nada saiu neste mês.')
@@ -2915,10 +2926,10 @@ function vDrill(k){
 function vResumo(){
   if (!S.transactions.length) return emptyState();
   if (UI.drill) return vDrill(UI.drill);
-  const ms = months();
-  if (!UI.month || !ms.includes(UI.month)) UI.month = ms[0];
-  const m = UI.month, prevM = ms[ms.indexOf(m) + 1];
-  const TP = allParts();
+  const ms = resumoMonths();
+  if (!UI.month || !ms.includes(UI.month)) UI.month = curMonth();
+  const m = UI.month, prevM = ms[ms.indexOf(m) + 1], fut = m > curMonth();
+  const TP = partsPlus();
   const totals = mm => { let r = 0, d = 0; for (const t of TP) if (t.date.startsWith(mm) && inArea(t)){ const [a, b] = flowOf(t); r += a; d += b; } return [r, d]; };
   const inM = TP.filter(t => t.date.startsWith(m) && inArea(t));
   const [rec, desp] = totals(m), [pr, pd] = prevM ? totals(prevM) : [null, null];
@@ -2965,11 +2976,12 @@ function vResumo(){
         : `<button class="link muted" data-act="goto" data-tab="cat" style="margin-left:auto;font-weight:500">Separar pessoal / agro / trabalho →</button>`}
     </div>
     ${!S.prefs.plano ? `<div class="warn"><span><b>Plano de contas por centro de custo</b> pronto para aplicar: organiza as categorias em ${CC_NAMES.join(', ')}.</span><button class="btn small" data-act="goto" data-tab="cat">Ver e aplicar</button></div>` : ''}
-    ${pend.length ? `<div class="warn"><span><b>${pend.length} lançamento(s)</b> deste mês ainda sem categoria (${money(pend.reduce((s, t) => s + t.amount, 0))}). O resumo fica mais preciso depois de classificar.</span><button class="btn small" data-act="goto" data-tab="pend" data-pm="${m}">Classificar agora</button></div>` : ''}
+    ${fut ? `<div class="warn"><span><b>Mês futuro:</b> os valores são o que está <b>previsto</b> (compromissos e recebimentos agendados). Toque em um card para ver e editar cada previsto.</span></div>` : ''}
+    ${pend.length && !fut ? `<div class="warn"><span><b>${pend.length} lançamento(s)</b> deste mês ainda sem categoria (${money(pend.reduce((s, t) => s + t.amount, 0))}). O resumo fica mais preciso depois de classificar.</span><button class="btn small" data-act="goto" data-tab="pend" data-pm="${m}">Classificar agora</button></div>` : ''}
     <div class="kpis">
-      <div class="kpi clk" data-act="drill" data-k="entrou" role="button" tabindex="0" title="Ver detalhes"><div class="l"><i style="background:var(--s1)"></i>Entrou</div><div class="v num pos">${money(rec)}</div>${kdelta(rec, pr, true)}</div>
-      <div class="kpi clk" data-act="drill" data-k="saiu" role="button" tabindex="0" title="Ver detalhes"><div class="l"><i style="background:var(--s2)"></i>Saiu</div><div class="v num neg">${money(desp)}</div>${kdelta(desp, pd, false)}</div>
-      <div class="kpi clk" data-act="drill" data-k="sobrou" role="button" tabindex="0" title="Ver detalhes"><div class="l">Sobrou no mês</div><div class="v num ${amtCls(rec - desp)}">${money(rec - desp)}</div>${prevM ? kdelta(rec - desp, pr - pd, true) : ''}</div>
+      <div class="kpi clk" data-act="drill" data-k="entrou" role="button" tabindex="0" title="Ver detalhes"><div class="l"><i style="background:var(--s1)"></i>${fut ? 'Vai entrar' : 'Entrou'}</div><div class="v num pos">${money(rec)}</div>${fut ? '<div class="delta">previsto</div>' : kdelta(rec, pr, true)}</div>
+      <div class="kpi clk" data-act="drill" data-k="saiu" role="button" tabindex="0" title="Ver detalhes"><div class="l"><i style="background:var(--s2)"></i>${fut ? 'Vai sair' : 'Saiu'}</div><div class="v num neg">${money(desp)}</div>${fut ? '<div class="delta">previsto</div>' : kdelta(desp, pd, false)}</div>
+      <div class="kpi clk" data-act="drill" data-k="sobrou" role="button" tabindex="0" title="Ver detalhes"><div class="l">${fut ? 'Deve sobrar no mês' : 'Sobrou no mês'}</div><div class="v num ${amtCls(rec - desp)}">${money(rec - desp)}</div>${fut ? '<div class="delta">previsto</div>' : prevM ? kdelta(rec - desp, pr - pd, true) : ''}</div>
     </div>
     ${vBudget(m, ms, byGroup, cur)}
     <div class="grid2">
@@ -2982,7 +2994,7 @@ function vResumo(){
         </div>
       </div>
     </div>
-    <div class="card"><div class="card-head"><h2>Entradas e saídas mês a mês</h2></div>${trendChart(ms, m)}</div>`;
+    <div class="card"><div class="card-head"><h2>Entradas e saídas mês a mês</h2></div>${trendChart(ms.filter(x => x <= curMonth()), m > curMonth() ? curMonth() : m)}</div>`;
 }
 // ==ORÇAMENTO== limite mensal por grupo de despesa (as linhas de "Para onde foi o dinheiro")
 const gLabel = g => { const p = splitPath(g); return p.length > 1 && isCC(p[0]) && UI.area !== 'tudo' ? p.slice(1).join(SEP) : g; };
@@ -3617,7 +3629,7 @@ main.addEventListener('click', e => {
   else if (a === 'drillback'){ if (history.state && history.state.drill) history.back(); else closeDrill(); }
   else if (a === 'goto'){ UI.drill = null; UI.tab = b.dataset.tab; if (UI.tab === 'pend') UI.pm = b.dataset.pm || ''; render(); scrollTo(0, 0); }
   else if (a === 'toggle'){ UI.open.has(key) ? UI.open.delete(key) : UI.open.add(key); render(); }
-  else if (a === 'mstep'){ const ms = months(), i = ms.indexOf(UI.month) + (+b.dataset.d); if (ms[i]){ UI.month = ms[i]; render(); } }
+  else if (a === 'mstep'){ const ms = resumoMonths(), i = ms.indexOf(UI.month) + (+b.dataset.d); if (ms[i]){ UI.month = ms[i]; render(); } }
   else if (a === 'attview'){ const it = S.transactions.find(x => x.id === id) || S.scheduled.find(x => x.id === id); if (it && it.att) openAttachments(it); }
   else if (a === 'area'){ UI.area = S.prefs.area = b.dataset.a; save(); render(); }
   else if (a === 'catadd-toggle'){ const r = $('#catadd'); r.hidden = !r.hidden; if (!r.hidden) $('#newgroup').focus(); }
