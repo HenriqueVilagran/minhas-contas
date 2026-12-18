@@ -814,9 +814,43 @@ function parseSantanderPDF(pages){
   if (/Detalhamento da Fatura/.test(all) && /SANTANDER/i.test(all)) return parseSantanderCard(lines, all);
   if (/EXTRATO CONSOLIDADO/i.test(all) && /Movimenta/.test(all)) return parseSantanderAccount(lines, all);
   if (/Internet Banking/i.test(all) && /EXTRATO DE CONTA CORRENTE/i.test(all) && /Ag.ncia e Conta/i.test(all)) return parseSantanderIB(lines, all);
+  if (/DETALHE DOS MOVIMENTOS/i.test(all) && /Ag.ncia:\s*\d{4}\s*\|\s*Conta/i.test(all)) return parseSantanderNew(lines, all);
   return null;
 }
 // extrato do Internet Banking (período escolhido): "dd/mm/aaaa Descrição Docto Crédito/Débito Saldo", do mais novo para o mais antigo
+// extrato novo do app/site do Santander: cada movimento em 3 linhas — tipo ("Pix enviado"), a linha
+// "dd/mm/aaaa  -R$ 135,00  -R$ 4.781,41" e o nome ("Carlos henrique feltes"); do mais novo para o mais antigo
+function parseSantanderNew(lines, all){
+  const ac = /Ag.ncia:\s*(\d{4})\s*\|\s*Conta:\s*([\d.\-]+)/i.exec(all);
+  const st = { isCC: false, org: 'Santander', bankId: '033', acctId: ac ? ac[1] + '-' + ac[2].replace(/\D/g, '') : '', txs: [], checks: [], pdf: true };
+  const rv = x => { const m = /^(-)?\s*R\$\s*([\d.]+,\d\d)$/.exec(x.trim()); return m ? (m[1] ? -1 : 1) * +m[2].replace(/\./g, '').replace(',', '.') : null; };
+  const rows = []; let buf = [], on = false;
+  for (const l of lines){
+    if (/^DETALHE DOS MOVIMENTOS/i.test(l.text)){ on = true; continue; }
+    if (!on || /^Data\b.*Saldo$/.test(l.text) || /^\d+\/\d+$/.test(l.text)) continue;
+    if (l.segs[0].x < 60 && /^(Hoje|Ontem|(Segunda|Ter.a|Quarta|Quinta|Sexta|S.bado|Domingo),)/i.test(l.text)) continue;   // cabeçalho do dia
+    const d = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(l.segs[0].s), vals = l.segs.slice(1).map(g => rv(g.s)).filter(v => v != null);
+    if (d && l.segs[0].x < 60 && vals.length >= 2){
+      const prev = rows[rows.length - 1];
+      if (prev && buf.length >= 2) prev.desc += ' ' + buf.shift();
+      rows.push({ date: `${d[3]}-${d[2]}-${d[1]}`, desc: buf.join(' '), amount: vals[vals.length - 2], bal: vals[vals.length - 1] }); buf = [];
+    } else if (l.segs[0].x >= 60) buf.push(l.text);
+  }
+  if (!rows.length) return null;
+  if (buf.length) rows[rows.length - 1].desc += ' ' + buf.join(' ');
+  rows.reverse();
+  const r2 = x => Math.round(x * 100) / 100;
+  st.opening = r2(rows[0].bal - rows[0].amount); st.openingDate = rows[0].date;
+  const sum = /Saldo inicial[\s\S]*?Saldo final\s*\n\s*(-?\s*R\$\s*[\d.]+,\d\d)\s+(R\$\s*[\d.]+,\d\d)\s+(R\$\s*[\d.]+,\d\d)\s+(-?\s*R\$\s*[\d.]+,\d\d)/i.exec(all);
+  if (sum) st.checks.push({ date: rows[0].date, bank: rv(sum[1]), calc: st.opening });
+  let run = st.opening;
+  for (const r of rows){ run = r2(run + r.amount); st.txs.push({ fitid: '', date: r.date, amount: r.amount, desc: r.desc.trim() }); st.checks.push({ date: r.date, bank: r.bal, calc: run }); run = r.bal; }
+  const last = rows[rows.length - 1]; st.balance = last.bal; st.balanceDate = last.date;
+  if (sum) st.checks.push({ date: last.date, bank: rv(sum[4]), calc: last.bal });
+  st.ok = st.checks.every(c => Math.abs(c.bank - c.calc) < 0.01);
+  st.summary = `extrato Santander de ${fmtDate(rows[0].date)} a ${fmtDate(last.date)}`;
+  return [st];
+}
 function parseSantanderIB(lines, all){
   const ac = /Ag.ncia e Conta:\s*(\d{4})\s*\/\s*([\d.\-]+)/i.exec(all);
   const st = { isCC: false, org: 'Santander', bankId: '033', acctId: ac ? ac[1] + '-' + ac[2].replace(/\D/g, '') : '', txs: [], checks: [], pdf: true };
@@ -1557,8 +1591,9 @@ function importOFX(stmts, fname, R){
       existing.add(id);
       // PDF x OFX da mesma conta: o PDF não tem o código (FITID) de cada movimento; reconhece pelo valor e pelo dia
       // (vale também para um OFX com código x uma importação antiga sem código, já conciliada com o histórico)
-      const twin = S.transactions.find(o => o.accountId === accId && bankish(o) && !fitOf(o) !== !t.fitid && !claimed.has(o)
-        && Math.abs(o.amount - t.amount) < 0.005 && dayDiff(o.date, t.date) <= 1);
+      // dois PDFs de formatos diferentes (nenhum com código): só no mesmo dia; reimportar o mesmo formato já cai no id igual
+      const twin = S.transactions.find(o => o.accountId === accId && bankish(o) && !claimed.has(o) && Math.abs(o.amount - t.amount) < 0.005
+        && (!fitOf(o) !== !t.fitid ? dayDiff(o.date, t.date) <= 1 : st.pdf && !t.fitid && !fitOf(o) && o.date === t.date));
       if (twin){
         claimed.add(twin); (twin.altIds ||= []).push(id); R.dup++;
         if (twin.src === 'ofx' && twin.generic && t.desc && !txKey(t.desc, '', t.amount).generic){ const k = txKey(t.desc, '', t.amount); twin.bankDesc = twin.desc; twin.desc = t.desc; twin.key = k.key; twin.generic = k.generic; R.better = (R.better || 0) + 1; }
@@ -1826,7 +1861,7 @@ async function importFiles(files){
       }
       if (!pages){ bad.push(f.name + (why || ' (senha não conferiu)')); continue; }
       stmts = parseSantanderPDF(pages) || parseC6PDF(pages) || parseXPPDF(pages);
-      if (!stmts){ bad.push(f.name + ' (por enquanto leio PDF do Santander, extrato e fatura, e o extrato da conta do C6 e da XP)'); continue; }
+      if (!stmts){ bad.push(f.name + ' (por enquanto leio PDF do Santander (extratos e fatura), do C6 e da XP)'); continue; }
       importOFX(stmts, f.name, R);
       for (const st of stmts) R.pdf.push(st);
       continue;
