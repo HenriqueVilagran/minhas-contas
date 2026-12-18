@@ -267,7 +267,7 @@ dialog::backdrop{background:rgba(10,15,25,.45);backdrop-filter:blur(2px)}
 dialog form{padding:20px 22px;display:grid;gap:13px}
 .clk{cursor:pointer;transition:transform .12s,box-shadow .12s,border-color .12s}
 .clk:hover{transform:translateY(-2px);box-shadow:0 0 0 1px rgba(56,225,255,.45),0 8px 26px rgba(56,225,255,.12)}
-#fedit :disabled{opacity:.5;cursor:not-allowed}#fedit label:has(:disabled){opacity:.75}.erow{cursor:pointer}.dupbox{border:1px solid #ffd27a;background:rgba(255,210,122,.08);border-radius:12px;padding:10px 12px;display:grid;gap:6px}.dup-it{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.06)}.q-card{display:grid;gap:8px;padding:18px}.q-pos{font-size:.85em}.q-name{font-size:1.25em;font-weight:700;line-height:1.25;word-break:break-word}.q-amt{font-size:1.6em;font-weight:700}.q-ex{font-size:.9em}.q-cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:6px}.q-cat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px 14px;min-height:64px;border-radius:12px;border:1px solid rgba(56,225,255,.25);background:rgba(56,225,255,.06);color:inherit;font:inherit;font-weight:600;cursor:pointer}.q-cat span{font-size:.72em;font-weight:500;opacity:.7}.q-cat.sug{border-color:#38e1ff;background:rgba(56,225,255,.16)}.q-cat:active{transform:scale(.97)}.q-more{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}.q-more select{flex:1 1 200px;min-width:0}@media(max-width:700px){.q-cats{grid-template-columns:1fr 1fr}}.ext-nav{justify-content:center;gap:14px;margin:4px 0 10px}.ext-nav b{min-width:90px;text-align:center}.ext-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.ext-sum>div{display:flex;flex-direction:column;gap:2px}.ext-sum b{font-size:1.05em}@media(max-width:700px){.ext-sum{grid-template-columns:1fr 1fr}}.erow:hover>td{background:rgba(56,225,255,.06)}
+#fedit :disabled{opacity:.5;cursor:not-allowed}#fedit label:has(:disabled){opacity:.75}.erow{cursor:pointer}.sq{width:100%;font-size:17px;padding:12px 14px;margin:4px 0 12px;border-radius:12px}@media(max-width:700px){.hide-m{display:none}}.dupbox{border:1px solid #ffd27a;background:rgba(255,210,122,.08);border-radius:12px;padding:10px 12px;display:grid;gap:6px}.dup-it{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.06)}.q-card{display:grid;gap:8px;padding:18px}.q-pos{font-size:.85em}.q-name{font-size:1.25em;font-weight:700;line-height:1.25;word-break:break-word}.q-amt{font-size:1.6em;font-weight:700}.q-ex{font-size:.9em}.q-cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:6px}.q-cat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px 14px;min-height:64px;border-radius:12px;border:1px solid rgba(56,225,255,.25);background:rgba(56,225,255,.06);color:inherit;font:inherit;font-weight:600;cursor:pointer}.q-cat span{font-size:.72em;font-weight:500;opacity:.7}.q-cat.sug{border-color:#38e1ff;background:rgba(56,225,255,.16)}.q-cat:active{transform:scale(.97)}.q-more{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}.q-more select{flex:1 1 200px;min-width:0}@media(max-width:700px){.q-cats{grid-template-columns:1fr 1fr}}.ext-nav{justify-content:center;gap:14px;margin:4px 0 10px}.ext-nav b{min-width:90px;text-align:center}.ext-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.ext-sum>div{display:flex;flex-direction:column;gap:2px}.ext-sum b{font-size:1.05em}@media(max-width:700px){.ext-sum{grid-template-columns:1fr 1fr}}.erow:hover>td{background:rgba(56,225,255,.06)}
 .clk:focus-visible{outline:2px solid #38e1ff;outline-offset:2px}
 .drill-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:4px 0 14px}
 .drill-t{flex:1;min-width:180px}.drill-t h2{margin:0;font-size:18px}
@@ -573,6 +573,7 @@ mark{background:rgba(56,225,255,.3);color:#fff}
     <div class="top">
       <h1 id="pageTitle">Resumo</h1>
       <button id="syncdot" class="syncdot off" hidden data-tab-go="contas"><i></i><span></span></button>
+      <button class="btn" id="btnSearch" title="Buscar em todos os lançamentos" aria-label="Buscar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span class="hide-m">Buscar</span></button>
       <button class="btn" id="btnNew"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Lançamento</button>
       <button class="btn primary" id="btnImport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4"/></svg>Importar extrato</button>
     </div>
@@ -2805,7 +2806,52 @@ function vAccStatement(accId, m){
       ${rows || '<tr><td class="muted" colspan="4">Nenhum lançamento nesta conta neste mês.</td></tr>'}</table></div>
     <p class="muted">Toque num lançamento para editar. O saldo de cada linha parte do saldo informado pelo banco.</p>`;
 }
+// ---------- busca geral: todos os lançamentos e previstos, de todas as contas e meses ----------
+function searchHits(q){
+  const raw = (q || '').trim(), qs = plain(raw).toLowerCase(); if (qs.length < 2) return null;
+  let val = null, intOnly = false;
+  if (/^-?r?\$?\s*[\d.]+(,\d{1,2})?$/i.test(raw)){
+    const n = raw.replace(/[^\d.,]/g, '');
+    val = /,/.test(n) ? +n.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(n) ? +n.replace(/\./g, '') : +n;
+    intOnly = !/,/.test(n) && !/\.\d{1,2}$/.test(n);
+  }
+  const dm = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/.exec(raw);
+  const terms = qs.split(/\s+/).filter(Boolean);
+  const hay = r => plain([r.desc, r.memo, r.categoryId ? catName(r.categoryId) : 'a classificar', accName(r.accountId), (r.splits || []).map(p => catName(p.categoryId)).join(' ')].join(' ')).toLowerCase();
+  const hit = r => {
+    const d = r.date || r.due, a = Math.abs(r.amount);
+    if (val != null && (intOnly ? Math.trunc(a) === val : Math.abs(a - val) < 0.005)) return true;
+    if (dm){ const [, dd, mm, yy] = dm; if (+d.slice(8) === +dd && +d.slice(5, 7) === +mm && (!yy || d.slice(0, 4).endsWith(yy))) return true; }
+    if (val != null || dm) return false;   // número ou data: não procura pedaços no texto (CPF, CNPJ…)
+    const h = hay(r); return terms.every(t => h.includes(t));
+  };
+  const tx = S.transactions.filter(hit).map(t => ({ r: t, d: t.date, prev: false }));
+  const sc = S.scheduled.filter(hit).map(s => ({ r: s, d: s.due, prev: true }));
+  return tx.concat(sc).sort((x, y) => y.d.localeCompare(x.d));
+}
+function searchResults(q){
+  const hits = searchHits(q);
+  if (!hits) return '<p class="muted">Digite um nome (ex.: destaque, luan), um valor (ex.: 37,37) ou uma data (ex.: 17/12). Procura em todas as contas, meses e previstos.</p>';
+  if (!hits.length) return '<p class="muted">Nada encontrado.</p>';
+  const shown = hits.slice(0, 200), tot = round2(hits.filter(x => !x.prev).reduce((s, x) => s + x.r.amount, 0));
+  return `<p class="muted">${hits.length} resultado(s)${hits.length > shown.length ? ' (mostrando os 200 mais recentes)' : ''} · soma dos lançamentos <b class="num ${amtCls(tot)}">${money(tot)}</b></p>
+    <div class="card" style="padding:6px 10px"><table class="stack">${shown.map(({ r, d, prev }) => `<tr class="erow" data-act="edit" data-id="${esc(r.id)}"><td class="num dcol">${fmtDate(d)}</td>
+      <td class="c-d">${esc(r.desc)}${prev ? ' <span class="tag">previsto</span>' : ''}<div class="muted"><span class="mdate">${fmtDate(d)} · </span>${esc(accName(r.accountId))} · ${r.splits && r.splits.length > 1 ? '✂ ' + r.splits.map(p => esc(shortCat(p.categoryId))).join(' + ') : r.categoryId ? esc(catName(r.categoryId)) : '<span class="tag">a classificar</span>'}</div></td>
+      <td class="r num ${amtCls(r.amount)}">${money(r.amount)}</td></tr>`).join('')}</table></div>`;
+}
+function vSearch(){
+  return `<div class="drill-head"><button class="btn" data-act="drillback">‹ Voltar</button><div class="drill-t"><h2>Buscar</h2><div class="muted">Toque num resultado para editar</div></div></div>
+    <input type="search" id="sq" class="sq" placeholder="Nome, valor ou data…" value="${esc(UI.sq || '')}" autocomplete="off" enterkeyhint="search">
+    <div id="sres">${searchResults(UI.sq)}</div>`;
+}
+function openSearch(){
+  if (UI.drill !== 'busca'){ UI.drillY = scrollY; UI.drill = 'busca'; history.pushState({ drill: 'busca' }, ''); }
+  render(); scrollTo(0, 0);
+  const i = $('#sq'); if (i){ i.focus(); i.select(); }
+}
+document.addEventListener('input', e => { if (e.target.id === 'sq'){ UI.sq = e.target.value; $('#sres').innerHTML = searchResults(UI.sq); } });
 function vDrill(k){
+  if (k === 'busca') return vSearch();
   if (k === 'acc') return vAccStatement(UI.drillAcc, UI.drillM || todayStr().slice(0, 7));
   const tdy = todayStr(), d30 = addDays(tdy, 30);
   const head = (title, sub, total, cls) => `<div class="drill-head"><button class="btn" data-act="drillback">‹ Voltar</button>
@@ -3369,7 +3415,8 @@ function render(){
   updateBadge();
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === UI.tab));
   $('#pageTitle').textContent = { resumo: 'Resumo', pend: 'A classificar', conc: 'Conciliação', tx: 'Transações', cat: 'Categorias e regras', contas: 'Contas e backup' }[UI.tab];
-  $('#main').innerHTML = { resumo: vResumo, pend: vPend, conc: vConc, tx: vTx, cat: vCat, contas: vContas }[UI.tab]();
+  if (UI.drill === 'busca') $('#pageTitle').textContent = 'Buscar';
+  $('#main').innerHTML = UI.drill && UI.tab !== 'resumo' ? vDrill(UI.drill) : { resumo: vResumo, pend: vPend, conc: vConc, tx: vTx, cat: vCat, contas: vContas }[UI.tab]();
   if (UI.tab === 'resumo') wireChart();
   if (UI.tab === 'tx' && $('#txlist')) renderTxList();
   if (UI.tab === 'cat') renderLearn();
@@ -3547,6 +3594,7 @@ $('#nav').addEventListener('click', e => { const b = e.target.closest('button[da
 $('#btnImport').onclick = () => $('#file').click();
 $('#syncdot').onclick = () => { if (SY.status === 'ok' || SY.status === 'offline') syncNow(); else { UI.tab = 'contas'; render(); } };
 $('#btnNew').onclick = $('#fab').onclick = () => openNew();
+$('#btnSearch').onclick = () => openSearch();
 $('#file').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) importFiles(fs); };
 $('#restore').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
