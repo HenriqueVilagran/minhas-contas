@@ -232,11 +232,11 @@ details summary{cursor:pointer;color:var(--accent);font-size:12.5px;margin-top:8
 
 /* formulário */
 dialog{border:1px solid var(--border);border-radius:18px;background:var(--surface);color:var(--text);padding:0;width:min(540px,94vw);box-shadow:0 24px 70px rgba(0,0,0,.35)}
-#catpick{width:min(560px,96vw);max-height:min(640px,86vh);display:none;flex-direction:column}
+#catpick{width:min(560px,96vw);max-height:min(640px,86vh);display:none;flex-direction:column;overflow:hidden}
 #catpick[open]{display:flex}
 .pk-head{display:flex;gap:8px;padding:12px;border-bottom:1px solid var(--border)}
 .pk-head input{flex:1;font-size:16px;padding:10px 12px}
-.pk-list{overflow:auto;padding:6px 6px 10px;flex:1}
+.pk-list{overflow:auto;padding:6px 6px 10px;flex:1 1 auto;min-height:0;-webkit-overflow-scrolling:touch}
 .pk-sec{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3);padding:10px 10px 4px}
 .pk-it{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;background:none;border:0;border-radius:9px;padding:9px 10px;color:var(--text);cursor:pointer;font-size:14px}
 .pk-it:hover,.pk-it.hi{background:var(--accent-2)}
@@ -261,7 +261,7 @@ dialog{border:1px solid var(--border);border-radius:18px;background:var(--surfac
 .pk-opt:disabled{opacity:.4;cursor:default}
 .pk-empty{padding:16px 10px;color:var(--text-2)}
 mark{background:color-mix(in srgb,var(--accent) 25%,transparent);color:inherit;border-radius:3px;padding:0 1px}
-@media (max-width:640px){#catpick{margin:auto auto 0;width:100vw;max-width:100vw;border-radius:18px 18px 0 0;max-height:88vh}}
+@media (max-width:640px){#catpick{margin:auto auto 0;width:100vw;max-width:100vw;border-radius:18px 18px 0 0;max-height:88vh;overflow:hidden}#catpick:not(.pk-lm) .pk-list{min-height:min(320px,50vh)}}
 dialog::backdrop{background:rgba(10,15,25,.45);backdrop-filter:blur(2px)}
 dialog form{padding:20px 22px;display:grid;gap:13px}
 dialog h2{margin:0;font-size:18px}
