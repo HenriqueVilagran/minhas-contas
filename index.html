@@ -1001,6 +1001,11 @@ function parseXPPDF(pages){
   const last = rows[rows.length - 1]; st.balance = last.bal; st.balanceDate = last.date;
   const fim = /Saldo dispon.vel no final do per.odo filtrado:\s*(-)?\s*R\$\s*([\d.]+,\d\d)/i.exec(all.replace(/ﬁ/g, 'fi'));
   if (fim) st.checks.push({ date: last.date, bank: mv(fim[1], fim[2]), calc: last.bal });
+  // sem movimento depois da última linha, o saldo continua valendo até o fim do período (ou o dia da consulta, se for antes)
+  const dt = re => { const m = re.exec(all); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
+  const ate = dt(/At[ée]:\s*(\d\d)\/(\d\d)\/(\d{4})/i), cons = dt(/Data da consulta:\s*(\d\d)\/(\d\d)\/(\d{4})/i);
+  const end = [ate, cons].filter(Boolean).sort()[0];
+  if (fim && end && end > st.balanceDate){ st.balance = mv(fim[1], fim[2]); st.balanceDate = end; }
   st.ok = st.checks.every(c => Math.abs(c.bank - c.calc) < 0.01);
   st.summary = `extrato XP de ${fmtDate(rows[0].date)} a ${fmtDate(last.date)}`;
   return [st];
