@@ -2640,11 +2640,28 @@ function emptyState(){
   </div>`;
 }
 
+// saldo de agora, por conta: o que o banco informou no último extrato + o que você lançou e o extrato ainda não mostrou.
+// Contas criadas no app (ex.: Dinheiro) não têm extrato: o saldo é a soma do que foi lançado nelas.
+function liveAccs(){
+  const tdy = todayStr(), out = [];
+  for (const a of Object.values(S.accounts)){
+    const mine = S.transactions.filter(t => t.accountId === a.id && t.date <= tdy);
+    if (a.balance != null){
+      const bd = a.balanceDate || '';
+      // depois da data do saldo, tudo conta; lançado à mão até 2 dias antes ainda pode não ter caído no banco (mesma regra da Conciliação)
+      const pend = mine.filter(t => t.date > bd || (t.src === 'manual' && !t.ofxId && !t.keep && t.date > addDays(bd, -2)));
+      out.push({ a, bank: a.balance, pend, now: round2(a.balance + pend.reduce((x, t) => x + t.amount, 0)) });
+    } else if (a.src === 'manual' && mine.length){
+      out.push({ a, bank: null, pend: mine, now: round2((a.opening || 0) + mine.reduce((x, t) => x + t.amount, 0)) });
+    }
+  }
+  return out.sort((x, y) => y.now - x.now);
+}
 function vNow(){
   const tdy = todayStr(), d30 = addDays(tdy, 30);
-  const accs = Object.values(S.accounts).filter(a => a.balance != null);
-  const saldo = accs.reduce((s, a) => s + a.balance, 0);
-  const oldest = accs.map(a => a.balanceDate).filter(Boolean).sort()[0];
+  const live = liveAccs(), accs = live.map(x => x.a);
+  const saldo = round2(live.reduce((s, x) => s + x.now, 0)), npend = live.reduce((s, x) => s + (x.bank != null ? x.pend.length : 0), 0);
+  const oldest = accs.filter(a => a.balance != null).map(a => a.balanceDate).filter(Boolean).sort()[0];
   const n30 = S.scheduled.filter(s => s.due >= tdy && s.due <= d30);
   const pagar = -n30.filter(s => s.amount < 0).reduce((a, s) => a + s.amount, 0);
   const receber = n30.filter(s => s.amount > 0).reduce((a, s) => a + s.amount, 0);
@@ -2656,7 +2673,7 @@ function vNow(){
     <div class="hero-top"><b>Agora</b><span>${fmtDate(tdy)} · próximos 30 dias</span></div>
     <div class="hero-grid">
       <div class="hstat clk" data-act="drill" data-k="saldo" role="button" tabindex="0" title="Ver detalhes"><div class="l">Saldo nas contas</div><div class="v num ${accs.length ? cls(saldo) : ''}">${accs.length ? money(saldo) : '—'}</div>
-        <div class="s">${accs.length ? `${accs.length} conta(s)${oldest ? (stale ? ` · <span style="color:#ffd27a">saldo de ${fmtDate(oldest)}, desatualizado</span>` : ' · atualizado') : ''}` : `<button class="link" data-act="goto" data-tab="conc">Informar saldos →</button>`}</div></div>
+        <div class="s">${accs.length ? `${accs.length} conta(s)${npend ? ` · inclui ${npend} lançamento(s) seu(s) ainda fora do extrato` : ''}${oldest ? (stale ? ` · <span style="color:#ffd27a">saldo de ${fmtDate(oldest)}, desatualizado</span>` : ' · atualizado') : ''}` : `<button class="link" data-act="goto" data-tab="conc">Informar saldos →</button>`}</div></div>
       <div class="hstat clk" data-act="drill" data-k="pagar" role="button" tabindex="0" title="Ver detalhes"><div class="l">A pagar</div><div class="v num vn">${money(pagar)}</div><div class="s">${n30.filter(s => s.amount < 0).length} compromisso(s)${late.length ? ` · <span style="color:#ffb4b4">${late.length} vencido(s)</span>` : ''}</div></div>
       <div class="hstat clk" data-act="drill" data-k="receber" role="button" tabindex="0" title="Ver detalhes"><div class="l">A receber</div><div class="v num vp">${money(receber)}</div><div class="s">${n30.filter(s => s.amount > 0).length} previsto(s)</div></div>
       <div class="hstat main clk" data-act="drill" data-k="sobra" role="button" tabindex="0" title="Ver detalhes"><div class="l">Deve sobrar em 30 dias</div><div class="v num ${accs.length ? cls(sobra) : ''}">${accs.length ? money(sobra) : '—'}</div><div class="s">saldo + a receber − a pagar</div></div>
@@ -2679,15 +2696,19 @@ function vDrill(k){
       + (items2 ? x.list.sort((a, b) => b.date.localeCompare(a.date)).map(t => row(t)).join('') : '')).join('');
   };
   if (k === 'saldo' || k === 'pagar' || k === 'receber' || k === 'sobra'){
-    const accs = Object.values(S.accounts).filter(a => a.balance != null).sort((a, b) => b.balance - a.balance);
-    const saldo = accs.reduce((s, a) => s + a.balance, 0);
+    const live = liveAccs(), accs = live.map(x => x.a);
+    const saldo = round2(live.reduce((s, x) => s + x.now, 0));
     const n30 = S.scheduled.filter(s => s.due >= tdy && s.due <= d30).sort((a, b) => a.due.localeCompare(b.due));
     const pag = n30.filter(s => s.amount < 0), recv = n30.filter(s => s.amount > 0);
     const pagar = -pag.reduce((a, s) => a + s.amount, 0), receber = recv.reduce((a, s) => a + s.amount, 0);
     const late = S.scheduled.filter(s => s.due < tdy && s.due >= addDays(tdy, -45)).sort((a, b) => a.due.localeCompare(b.due));
-    if (k === 'saldo') return head('Saldo nas contas', `${accs.length} conta(s) · saldo informado pelo banco no último extrato`, money(saldo), saldo < 0 ? 'neg' : 'pos')
-      + table(accs.map(a => { const old = a.balanceDate && a.balanceDate < addDays(tdy, -7); return `<tr><td class="c-d"><b>${esc(a.name)}</b><div class="muted">saldo de ${a.balanceDate ? fmtDate(a.balanceDate) : '—'}${old ? ' · <span class="tag" style="color:#ffd27a">desatualizado: importe um extrato novo</span>' : ''}</div></td><td class="r num ${amtCls(a.balance)}" style="font-weight:600">${money(a.balance)}</td></tr>`; }).join(''), 'Nenhuma conta com saldo informado.')
-      + `<p class="muted">Contas sem saldo informado não entram na soma. <button class="link" data-act="goto" data-tab="conc">Ver em Conciliação →</button></p>`;
+    if (k === 'saldo') return head('Saldo nas contas', `${accs.length} conta(s) · saldo do banco no último extrato + o que você lançou depois`, money(saldo), saldo < 0 ? 'neg' : 'pos')
+      + table(live.map(({ a, bank, pend, now }) => { const old = a.balanceDate && a.balanceDate < addDays(tdy, -7);
+          const pt = round2(pend.reduce((x, t) => x + t.amount, 0));
+          const sub = bank == null ? `conta do app (sem extrato) · ${pend.length} lançamento(s)` : `banco em ${a.balanceDate ? fmtDate(a.balanceDate) : '—'}: ${money(bank)}${pend.length ? ` · ${pend.length} lançamento(s) seu(s) depois: ${pt > 0 ? '+' : ''}${money(pt)}` : ''}${old ? ' · <span class="tag" style="color:#ffd27a">desatualizado: importe um extrato novo</span>' : ''}`;
+          return `<tr><td class="c-d"><b>${esc(a.name)}</b><div class="muted">${sub}</div></td><td class="r num ${amtCls(now)}" style="font-weight:600">${money(now)}</td></tr>`
+            + (bank != null ? pend.sort((x, y) => y.date.localeCompare(x.date)).map(t => row(t)).join('') : ''); }).join(''), 'Nenhuma conta com saldo informado.')
+      + `<p class="muted">Quando o extrato chegar, o app reconhece seus lançamentos e eles passam a fazer parte do saldo do banco (não contam duas vezes). Contas de banco sem saldo informado não entram na soma. <button class="link" data-act="goto" data-tab="conc">Ver em Conciliação →</button></p>`;
     if (k === 'pagar') return head('A pagar nos próximos 30 dias', `${pag.length} compromisso(s) previsto(s) até ${fmtDate(d30)}`, money(-pagar), 'neg')
       + table(pag.map(s => row(s, s.due)).join(''), 'Nenhum compromisso a pagar nos próximos 30 dias.')
       + (late.length ? `<h3 class="drill-sub">Vencidos nos últimos 45 dias <span class="muted">(não entram no total; resolva em Conciliação)</span></h3>` + table(late.map(s => row(s, s.due)).join('')) + `<p><button class="btn small" data-act="goto" data-tab="conc">Resolver vencidos em Conciliação →</button></p>` : '');
