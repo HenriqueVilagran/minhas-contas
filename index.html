@@ -267,6 +267,7 @@ dialog::backdrop{background:rgba(10,15,25,.45);backdrop-filter:blur(2px)}
 dialog form{padding:20px 22px;display:grid;gap:13px}
 .clk{cursor:pointer;transition:transform .12s,box-shadow .12s,border-color .12s}
 .clk:hover{transform:translateY(-2px);box-shadow:0 0 0 1px rgba(56,225,255,.45),0 8px 26px rgba(56,225,255,.12)}
+#fedit :disabled{opacity:.5;cursor:not-allowed}#fedit label:has(:disabled){opacity:.75}.erow{cursor:pointer}.erow:hover>td{background:rgba(56,225,255,.06)}
 .clk:focus-visible{outline:2px solid #38e1ff;outline-offset:2px}
 .drill-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:4px 0 14px}
 .drill-t{flex:1;min-width:180px}.drill-t h2{margin:0;font-size:18px}
@@ -2446,6 +2447,88 @@ function saveManual(o){
   toast((nt ? `Lançamento salvo.` : '') + (ns ? ` ${ns} previsto(s) agendado(s); aparecem em "Compromissos previstos".` : ''));
 }
 
+// ---------- editar um lançamento (feito, do histórico, do banco ou previsto) ----------
+function openEdit(id){
+  let t = S.transactions.find(x => x.id === id), isSch = false;
+  if (!t){ t = S.scheduled.find(x => x.id === id); isSch = !!t; }
+  if (!t) return toast('Não achei este lançamento (pode ter sido apagado em outro aparelho).');
+  const bank = !isSch && (t.src === 'ofx' || !!t.ofxId);
+  const dlg = $('#dlg'), sgn0 = t.amount < 0 ? -1 : 1, date0 = isSch ? t.due : t.date;
+  const hasSplit = t.splits && t.splits.length > 1;
+  const lock = bank ? ' disabled' : '';
+  const origem = isSch ? 'Previsto (ainda vai acontecer)' : t.src === 'ofx' ? 'Veio do extrato do banco' : t.ofxId ? 'Do histórico, já conferido no extrato do banco' : t.src === 'mf' ? 'Do histórico (Minhas Finanças)' : 'Lançado à mão';
+  if (dlg.open) dlg.close();
+  dlg.innerHTML = `<form id="fedit">
+    <h2>Editar ${isSch ? 'previsto' : 'lançamento'}</h2>
+    <p class="muted" style="margin:0">${esc(origem)}</p>
+    <div class="seg"><label><input type="radio" name="tipo" value="despesa"${sgn0 < 0 ? ' checked' : ''}${lock}>Despesa (saída)</label><label><input type="radio" name="tipo" value="receita"${sgn0 > 0 ? ' checked' : ''}${lock}>Receita (entrada)</label></div>
+    <label>Descrição<input type="text" name="desc" required value="${esc(t.desc || '')}"></label>
+    <div class="two"><label>Valor (R$)<input type="text" name="valor" inputmode="decimal" required value="${Math.abs(t.amount).toFixed(2).replace('.', ',')}"${lock}></label>
+      <label>${isSch ? 'Vencimento' : 'Data'}<input type="date" name="data" value="${date0}" required${lock}></label></div>
+    <div class="two"><label>Conta<select name="conta"${lock}>${accOptions(t.accountId)}</select></label>
+      <label id="ecatwrap"${hasSplit ? ' hidden' : ''}>Categoria<select name="cat">${catOptions(t.categoryId, t.amount, '— a classificar —')}</select></label></div>
+    ${hasSplit ? `<p class="muted" style="margin:0">✂ Rateado: ${t.splits.map(p => esc(shortCat(p.categoryId)) + ' ' + money(p.amount)).join(' + ')}.
+      ${isSch ? '' : '<button type="button" class="link" data-x="split" style="font-weight:600">Ajustar o rateio</button>'}
+      <button type="button" class="link" data-x="unsplit" style="font-weight:600">Pôr tudo numa categoria só</button></p>` : ''}
+    ${bank ? '<p class="muted" style="margin:0">Valor, data e conta vêm do extrato do banco e não mudam aqui (assim a conciliação continua certa). Dá para mudar a descrição e a categoria.</p>' : ''}
+    <div class="row" style="justify-content:space-between">
+      ${bank ? '<span></span>' : '<button type="button" class="btn danger" data-x="del">Excluir</button>'}
+      <span class="row" style="gap:8px"><button type="button" class="btn" data-x="cancel">Cancelar</button><button class="btn primary">Salvar</button></span></div>
+  </form>`;
+  const f = dlg.querySelector('form');
+  let unsplit = false;
+  const sgn = () => f.tipo.value === 'receita' ? 1 : -1;
+  f.querySelectorAll('[name=tipo]').forEach(r => r.addEventListener('change', () => { const c = f.cat.value; f.cat.innerHTML = catOptions(c, sgn(), '— a classificar —'); }));
+  f.cat.addEventListener('change', () => { if (f.cat.value === '__new'){ const c = newCategory(sgn()); f.cat.innerHTML = catOptions(c || t.categoryId, sgn(), '— a classificar —'); } });
+  f.conta.addEventListener('change', () => {
+    if (f.conta.value !== '__new') return;
+    const name = (prompt('Nome da nova conta (ex.: Dinheiro, Nubank):') || '').trim();
+    if (name){ const aid = 'man:' + plain(name); S.accounts[aid] ||= { id: aid, name, type: 'conta', src: 'manual' }; save(); f.conta.innerHTML = accOptions(aid); }
+    else f.conta.innerHTML = accOptions(t.accountId);
+  });
+  f.addEventListener('click', e => {
+    const x = (e.target.closest('[data-x]') || {}).dataset?.x; if (!x) return;
+    if (x === 'cancel') dlg.close();
+    else if (x === 'split'){ dlg.close(); openSplit(t.id); }
+    else if (x === 'unsplit'){ unsplit = true; f.querySelector('#ecatwrap').hidden = false; e.target.closest('p').hidden = true; }
+    else if (x === 'del'){
+      if (!confirm(`Excluir "${t.desc}" (${money(t.amount)} em ${fmtDate(date0)})?`)) return;
+      if (isSch) S.scheduled = S.scheduled.filter(s => s.id !== t.id); else S.transactions = S.transactions.filter(s => s.id !== t.id);
+      save(); dlg.close(); render(); updateBadge(); toast('Excluído.');
+    }
+  });
+  f.onsubmit = e => {
+    e.preventDefault();
+    const desc = f.desc.value.trim(); if (!desc){ f.desc.focus(); return toast('Informe a descrição.'); }
+    let cat = f.cat.value; if (cat === '__new') cat = '';
+    if (!bank){
+      const v = Math.abs(num(f.valor.value)); if (!v){ f.valor.focus(); return toast('Informe um valor.'); }
+      if (!f.data.value) return toast('Informe a data.');
+      if (!S.accounts[f.conta.value]) return toast('Escolha a conta.');
+      const amount = round2(sgn() * v);
+      if (t.splits && !unsplit && amount !== t.amount){
+        // mantém as proporções do rateio; o centavo que sobrar vai na maior parte
+        const k = amount / t.amount; t.splits.forEach(p => p.amount = round2(p.amount * k));
+        t.splits[0].amount = round2(t.splits[0].amount + amount - t.splits.reduce((a, p) => a + p.amount, 0));
+      }
+      t.amount = amount; t.accountId = f.conta.value;
+      if (isSch) t.due = f.data.value; else t.date = f.data.value;
+    }
+    const descChanged = desc !== t.desc;
+    t.desc = desc;
+    if (!isSch && t.src === 'manual' && descChanged){ const k = txKey(desc, '', t.amount); t.key = k.key; t.generic = k.generic; }
+    if (unsplit) delete t.splits;
+    const catChanged = !t.splits && (cat || null) !== (t.categoryId || null);
+    if (!isSch) S.transactions.sort((a, b) => b.date.localeCompare(a.date));
+    dlg.close();
+    if (catChanged && !isSch){ setTxCat(t.id, cat, true); render(); return; }
+    if (catChanged) t.categoryId = cat || null;
+    if (!isSch && unsplit && !catChanged && t.categoryId) t.status = 'manual';
+    save(); updateBadge(); render(); toast('Alteração salva.');
+  };
+  dlg.showModal();
+}
+
 // ---------- conciliação ----------
 function concData(){
   const tdy = todayStr(), from = addDays(tdy, -120);
@@ -2490,7 +2573,7 @@ function vConc(){
   </div>
   <div class="card"><h2>Previstos que venceram e não apareceram no extrato (${late.length})</h2>
     <p class="hint">Pode ser que o valor tenha vindo diferente (ex.: conta de luz) ou que ainda não tenha sido pago. Se achar o lançamento certo, clique em "É este".</p>
-    ${late.length ? `<table class="stack">${late.map(({ s, cands }) => `<tr><td class="num dcol">${fmtDate(s.due)}</td><td class="c-d">${esc(s.desc)}${s.att && s.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(s.id)}">${s.att.map(attIcon).join('')}</button>` : ''}<div class="muted"><span class="mdate">${fmtDate(s.due)} · </span>${(s.splits && s.splits.length > 1 ? '✂ ' + s.splits.map(p => esc(shortCat(p.categoryId))).join(' + ') : esc(catName(s.categoryId)))} · ${esc(accName(s.accountId))}</div>
+    ${late.length ? `<table class="stack">${late.map(({ s, cands }) => `<tr class="erow" data-act="edit" data-id="${esc(s.id)}"><td class="num dcol">${fmtDate(s.due)}</td><td class="c-d">${esc(s.desc)}${s.att && s.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(s.id)}">${s.att.map(attIcon).join('')}</button>` : ''}<div class="muted"><span class="mdate">${fmtDate(s.due)} · </span>${(s.splits && s.splits.length > 1 ? '✂ ' + s.splits.map(p => esc(shortCat(p.categoryId))).join(' + ') : esc(catName(s.categoryId)))} · ${esc(accName(s.accountId))}</div>
       ${cands.length ? `<div class="cand">${cands.map(t => candBtn(s, t)).join('')}</div>` : ''}</td>
       <td class="r num c-v ${amtCls(s.amount)}">${money(s.amount)}</td>
       <td class="r" style="white-space:nowrap"><button class="btn small" data-act="schpaid" data-id="${esc(s.id)}" title="Registrar como pago na data do vencimento">Já paguei</button>
@@ -2499,7 +2582,7 @@ function vConc(){
   </div>
   <div class="card"><h2>Lançados à mão que não apareceram no extrato (${unseen.length})</h2>
     <p class="hint">O extrato dessas contas já cobre a data, mas não trouxe um lançamento com o mesmo valor. Confira se o valor ou a conta estão certos.</p>
-    ${unseen.length ? `<table class="stack">${unseen.map(t => `<tr><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}${t.att && t.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(t.id)}">${t.att.map(attIcon).join('')}</button>` : ''}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(catName(t.categoryId))} · ${esc(accName(t.accountId))}</div></td>
+    ${unseen.length ? `<table class="stack">${unseen.map(t => `<tr class="erow" data-act="edit" data-id="${esc(t.id)}"><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}${t.att && t.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(t.id)}">${t.att.map(attIcon).join('')}</button>` : ''}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(catName(t.categoryId))} · ${esc(accName(t.accountId))}</div></td>
       <td class="r num c-v ${amtCls(t.amount)}">${money(t.amount)}</td>
       <td class="r" style="white-space:nowrap"><button class="btn small" data-act="keep" data-id="${esc(t.id)}" title="Está certo assim (ex.: pago em dinheiro)">Manter</button>
       <button class="btn small danger" data-act="txdel" data-id="${esc(t.id)}">Excluir</button></td></tr>`).join('')}</table>` : '<p class="muted">Nada pendente. ✓</p>'}
@@ -2580,7 +2663,7 @@ function vDrill(k){
   const head = (title, sub, total, cls) => `<div class="drill-head"><button class="btn" data-act="drillback">‹ Voltar</button>
     <div class="drill-t"><h2>${title}</h2><div class="muted">${sub}</div></div><div class="drill-v num ${cls}">${total}</div></div>`;
   const where = t => `${esc(accName(t.accountId))}${t.categoryId ? ' · ' + esc(catName(t.categoryId)) : ' · <span class="tag">a classificar</span>'}`;
-  const row = (t, d) => `<tr><td class="num dcol">${fmtDate(d || t.date || t.due)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(d || t.date || t.due)} · </span>${where(t)}</div></td><td class="r num ${amtCls(t.amount)}">${money(t.amount)}</td></tr>`;
+  const row = (t, d) => `<tr class="erow" data-act="edit" data-id="${esc(t.id)}"><td class="num dcol">${fmtDate(d || t.date || t.due)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(d || t.date || t.due)} · </span>${where(t)}</div></td><td class="r num ${amtCls(t.amount)}">${money(t.amount)}</td></tr>`;
   const table = (rows, empty) => `<div class="card" style="padding:6px 10px"><table class="stack">${rows || `<tr><td class="muted">${empty || 'Nada por aqui.'}</td></tr>`}</table></div>`;
   // por categoria: total do grupo (com sinal) e, se pedido, os lançamentos
   const grouped = (items, val, sign, items2 = true) => {
@@ -2754,7 +2837,7 @@ function vScheduled(){
   const all = S.scheduled.filter(s => s.due <= lim && s.due >= old).sort((a, b) => a.due.localeCompare(b.due));
   if (!all.length) return '';
   const late = all.filter(s => s.due < tdy), next = all.filter(s => s.due >= tdy);
-  const row = s => `<tr><td style="width:52px"><span class="duebox${s.due < tdy ? ' late' : ''}"><b>${s.due.slice(8, 10)}</b><small>${MES[+s.due.slice(5, 7) - 1]}</small></span></td>
+  const row = s => `<tr class="erow" data-act="edit" data-id="${esc(s.id)}"><td style="width:52px"><span class="duebox${s.due < tdy ? ' late' : ''}"><b>${s.due.slice(8, 10)}</b><small>${MES[+s.due.slice(5, 7) - 1]}</small></span></td>
     <td>${esc(s.desc)}<div class="muted">${(s.splits && s.splits.length > 1 ? '✂ ' + s.splits.map(p => esc(shortCat(p.categoryId))).join(' + ') : esc(catName(s.categoryId)))} · ${esc(accName(s.accountId))}</div></td>
     <td class="r num ${amtCls(s.amount)}" style="font-weight:600">${money(s.amount)}</td>
     <td class="r" style="width:34px"><button class="btn small" data-act="schdel" data-id="${esc(s.id)}" title="Já resolvido / não vai acontecer">✕</button></td></tr>`;
@@ -2905,7 +2988,7 @@ function renderTxList(){
       <select data-act="bulkcat" data-amt="${tot}" style="max-width:280px">${catOptions(null, tot, '— escolher —')}</select></div>` : '') +
     `<div class="card" style="padding:6px 10px"><table class="stack">
     <tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="r">Valor</th></tr>
-    ${shown.map(t => `<tr><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(accName(t.accountId))}${how[t.status] ? `<span class="tag">${how[t.status]}</span>` : ''}${t.ofxId ? '<span class="tag">✓ conferido no extrato</span>' : ''}${t.att && t.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(t.id)}">${t.att.map(attIcon).join('')} ver</button>` : ''}${t.memo ? ' · ' + esc(t.memo) : ''}</div></td>
+    ${shown.map(t => `<tr class="erow" data-act="edit" data-id="${esc(t.id)}"><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(accName(t.accountId))}${how[t.status] ? `<span class="tag">${how[t.status]}</span>` : ''}${t.ofxId ? '<span class="tag">✓ conferido no extrato</span>' : ''}${t.att && t.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(t.id)}">${t.att.map(attIcon).join('')} ver</button>` : ''}${t.memo ? ' · ' + esc(t.memo) : ''}</div></td>
       <td>${splitCell(t)}</td>
       <td class="r num c-v ${amtCls(t.amount)}">${money(t.amount)}${t.src !== 'ofx' && !t.ofxId ? ` <button class="btn small danger" data-act="txdel" data-id="${esc(t.id)}" title="Excluir este lançamento (lançado à mão ou do histórico; o que veio do extrato do banco não sai)">✕</button>` : ''}</td></tr>`).join('')}
     </table>
@@ -3302,6 +3385,7 @@ main.addEventListener('click', e => {
   }
   else if (a === 'schpost'){ const s = S.scheduled.find(x => x.id === id); if (s){ s.due = addMonths(s.due, 1); save(); render(); toast(`Adiado para ${fmtDate(s.due)}.`); } }
   else if (a === 'keep'){ const t = S.transactions.find(x => x.id === id); if (t){ t.keep = true; save(); render(); } }
+  else if (a === 'edit') openEdit(id);
   else if (a === 'txdel'){
     const t = S.transactions.find(x => x.id === id); if (!t) return;
     if (!confirm(`Excluir "${t.desc}" (${money(t.amount)} em ${fmtDate(t.date)})?`)) return;
