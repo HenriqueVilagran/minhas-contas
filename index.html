@@ -805,7 +805,38 @@ function parseSantanderPDF(pages){
   const all = lines.map(l => l.text).join('\n');
   if (/Detalhamento da Fatura/.test(all) && /SANTANDER/i.test(all)) return parseSantanderCard(lines, all);
   if (/EXTRATO CONSOLIDADO/i.test(all) && /Movimenta/.test(all)) return parseSantanderAccount(lines, all);
+  if (/Internet Banking/i.test(all) && /EXTRATO DE CONTA CORRENTE/i.test(all) && /Ag.ncia e Conta/i.test(all)) return parseSantanderIB(lines, all);
   return null;
+}
+// extrato do Internet Banking (período escolhido): "dd/mm/aaaa Descrição Docto Crédito/Débito Saldo", do mais novo para o mais antigo
+function parseSantanderIB(lines, all){
+  const ac = /Ag.ncia e Conta:\s*(\d{4})\s*\/\s*([\d.\-]+)/i.exec(all);
+  const st = { isCC: false, org: 'Santander', bankId: '033', acctId: ac ? ac[1] + '-' + ac[2].replace(/\D/g, '') : '', txs: [], checks: [], pdf: true };
+  const rows = []; let cur = null, on = false;
+  for (const l of lines){
+    if (/^Data\b/.test(l.text) && /Saldo/.test(l.text)){ on = true; continue; }
+    if (/^Saldo anterior/i.test(l.text) || /^(EXTRATO DE CONTA|Internet Banking|Per.odo:|\d+\/\d+$)/i.test(l.text)){ cur = null; if (/^Saldo anterior/i.test(l.text)) on = false; continue; }
+    if (!on) continue;
+    const m = /^(\d\d)\/(\d\d)\/(\d{4})\s*(.*)$/.exec(l.segs[0].s);
+    const vals = l.segs.filter(g => g.x >= 560 && brMoney(g.s) != null);
+    if (m && l.segs[0].x < 60 && vals.length >= 2){
+      const desc = [m[4], ...l.segs.slice(1).filter(g => g.x < 400).map(g => g.s)].join(' ').replace(/\s+\d{6}$/, '').trim();
+      cur = { date: `${m[3]}-${m[2]}-${m[1]}`, desc, amount: brMoney(vals[vals.length - 2].s), bal: brMoney(vals[vals.length - 1].s) };
+      rows.push(cur);
+    } else if (cur && l.segs[0].x >= 60 && l.segs[0].x < 400 && !vals.length) cur.desc = (cur.desc + ' ' + l.segs.filter(g => g.x < 400).map(g => g.s).join(' ')).trim();
+  }
+  if (!rows.length) return null;
+  rows.reverse();
+  const r2 = x => Math.round(x * 100) / 100;
+  st.opening = r2(rows[0].bal - rows[0].amount); st.openingDate = rows[0].date;
+  const prev = /Saldo anterior[\s\S]{0,40}?(-?[\d.]+,\d\d)/i.exec(all);
+  if (prev) st.checks.push({ date: rows[0].date, bank: brMoney(prev[1]), calc: st.opening });
+  let run = st.opening;
+  for (const r of rows){ run = r2(run + r.amount); st.txs.push({ fitid: '', date: r.date, amount: r.amount, desc: r.desc }); st.checks.push({ date: r.date, bank: r.bal, calc: run }); run = r.bal; }
+  const last = rows[rows.length - 1]; st.balance = last.bal; st.balanceDate = last.date;
+  st.ok = st.checks.every(c => Math.abs(c.bank - c.calc) < 0.01);
+  st.summary = `extrato Santander de ${fmtDate(rows[0].date)} a ${fmtDate(last.date)}`;
+  return [st];
 }
 function parseSantanderAccount(lines, all){
   const hm = new RegExp('^(' + MESES.join('|') + ')/(\\d{4})$', 'i');
@@ -829,6 +860,13 @@ function parseSantanderAccount(lines, all){
     let desc = l.segs.filter(s => s.x < 300).map(s => s.s).join(' ');
     const dm = /^(\d\d)\/(\d\d)\s*(.*)$/.exec(desc);
     if (dm && l.segs[0].x < 60){ date = `${month === 1 && +dm[2] === 12 ? year - 1 : year}-${dm[2]}-${dm[1]}`; desc = dm[3]; }
+    // "SALDO EM 30/11" / "SALDO ANTERIOR": saldo de abertura do mês, não é movimento
+    if (money.length && /^SALDO (EM \d\d\/\d\d|ANTERIOR)\b/i.test(desc.trim())){
+      const bal = brMoney(money[money.length - 1].s);
+      if (st.opening == null){ running = bal; st.opening = bal; st.openingDate = `${year}-${String(month).padStart(2, '0')}-01`; }
+      else st.checks.push({ date, bank: bal, calc: Math.round((running + pendSum) * 100) / 100 });
+      continue;
+    }
     if (money.length){
       const amount = brMoney(money[0].s);
       cur = { fitid: '', date, amount, desc: desc.trim() };
@@ -1520,11 +1558,16 @@ function importOFX(stmts, fname, R){
       }
       const { key, generic } = txKey(t.desc, '', t.amount);
       // 1) já está no histórico do Minhas Finanças? (mesma conta, mesmo valor, data próxima)
+      // primeiro pela data do lançamento; a segunda data (date2) do Minhas Finanças só se nada bater
+      // (senão a parcela de maio, com date2 em março, rouba o débito de março)
       let best = null, bestD = 5;
-      for (const m of mfPool){
-        if (m.ofxId || Math.abs(m.amount - t.amount) > 0.005) continue;
-        const d = Math.min(dayDiff(m.date, t.date), m.date2 ? dayDiff(m.date2, t.date) : 99);
-        if (d < bestD){ bestD = d; best = m; }
+      for (const useD2 of [false, true]){
+        for (const m of mfPool){
+          if (m.ofxId || Math.abs(m.amount - t.amount) > 0.005) continue;
+          const d = useD2 ? (m.date2 ? dayDiff(m.date2, t.date) : 99) : dayDiff(m.date, t.date);
+          if (d < bestD){ bestD = d; best = m; }
+        }
+        if (best) break;
       }
       if (!(best && bestD <= 4)){
         const pair = mfPair(mfPool, t);
