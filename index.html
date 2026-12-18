@@ -631,6 +631,9 @@ function parseStmt(body, isCC, org){
   if (lb){
     const v = tagVal(lb[1], 'BALAMT');
     if (v && !isNaN(num(v))){ st.balance = num(v); st.balanceDate = ofxDate(tagVal(lb[1], 'DTASOF')); }
+    // a XP põe no OFX o saldo do fim do período filtrado, mas com a data do dia em que o arquivo foi gerado
+    const end = ofxDate(tagVal(body, 'DTEND'));
+    if (st.bankId === '348' && end && st.balanceDate && st.balanceDate > end) st.balanceDate = end;
   }
   for (let p of body.split(/<STMTTRN>/i).slice(1)){
     p = p.split(/<\/STMTTRN>|<\/BANKTRANLIST>/i)[0];
@@ -1266,7 +1269,7 @@ async function syncNow(first){
       const mStr = recStr(M.recs), lStr = SY.prev || recStr(localRecs);
       const localChanged = Object.keys(mStr).length !== Object.keys(lStr).length || Object.keys(mStr).some(k => mStr[k] !== lStr[k]);
       if (localChanged){
-        S = implode(M.recs); SY.prev = mStr; fixGenericFuel();
+        S = implode(M.recs); SY.prev = mStr; fixGenericFuel(); fixBankDupes();
         try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {}
         render();
       }
@@ -1507,11 +1510,12 @@ function importOFX(stmts, fname, R){
       if (existing.has(id)){ R.dup++; continue; }
       existing.add(id);
       // PDF x OFX da mesma conta: o PDF não tem o código (FITID) de cada movimento; reconhece pelo valor e pelo dia
-      const twin = S.transactions.find(o => o.accountId === accId && o.src === 'ofx' && !o.pdf !== !st.pdf && !claimed.has(o)
+      // (vale também para um OFX com código x uma importação antiga sem código, já conciliada com o histórico)
+      const twin = S.transactions.find(o => o.accountId === accId && bankish(o) && !fitOf(o) !== !t.fitid && !claimed.has(o)
         && Math.abs(o.amount - t.amount) < 0.005 && dayDiff(o.date, t.date) <= 1);
       if (twin){
         claimed.add(twin); (twin.altIds ||= []).push(id); R.dup++;
-        if (st.pdf && twin.generic && t.desc){ const k = txKey(t.desc, '', t.amount); twin.bankDesc = twin.desc; twin.desc = t.desc; twin.key = k.key; twin.generic = k.generic; R.better = (R.better || 0) + 1; }
+        if (twin.src === 'ofx' && twin.generic && t.desc && !txKey(t.desc, '', t.amount).generic){ const k = txKey(t.desc, '', t.amount); twin.bankDesc = twin.desc; twin.desc = t.desc; twin.key = k.key; twin.generic = k.generic; R.better = (R.better || 0) + 1; }
         continue;
       }
       const { key, generic } = txKey(t.desc, '', t.amount);
@@ -1522,12 +1526,17 @@ function importOFX(stmts, fname, R){
         const d = Math.min(dayDiff(m.date, t.date), m.date2 ? dayDiff(m.date2, t.date) : 99);
         if (d < bestD){ bestD = d; best = m; }
       }
+      if (!(best && bestD <= 4)){
+        const pair = mfPair(mfPool, t);
+        if (pair){ for (const m of pair){ m.ofxId = id; m.bankDesc = t.desc; } R.rec++; continue; }
+      }
       if (best && bestD <= 4){
         best.ofxId = id; best.bankDesc = t.desc; R.rec++;
         if (!generic && best.categoryId && !isWeak(best.categoryId)){ R.taught[key] ||= {}; R.taught[key][best.categoryId] = (R.taught[key][best.categoryId] || 0) + 1; }
         continue;
       }
       const tx = { id, accountId: accId, date: t.date, amount: t.amount, desc: t.desc, key, generic, src: 'ofx', ...(st.pdf ? { pdf: 1 } : {}) };
+      claimed.add(tx);
       // 2) era um compromisso previsto?
       const si = S.scheduled.findIndex(s => s.accountId === accId && Math.sign(s.amount) === Math.sign(t.amount) &&
         Math.abs(s.amount - t.amount) <= Math.max(1, Math.abs(s.amount) * 0.03) && dayDiff(s.due, t.date) <= 7);
@@ -1545,6 +1554,54 @@ function importOFX(stmts, fname, R){
   }
 }
 const round2 = v => Math.round(v * 100) / 100;
+// ==REPARO== o mesmo movimento do banco não pode contar duas vezes
+// código do banco (FITID) de um lançamento: o id é "conta|fitid|data|valor|…"; no histórico conciliado vale o ofxId
+const fitOf = t => { const p = String(t.ofxId || t.id).split('|'); return p.length > 3 ? p[1] : ''; };
+const bankish = t => t.src === 'ofx' || !!t.ofxId;
+// duas parcelas do histórico, não conciliadas, que somam o valor do banco (mesmo sinal, até 3 dias)
+function mfPair(pool, t){
+  const c = pool.filter(m => !m.ofxId && Math.sign(m.amount) === Math.sign(t.amount) && Math.abs(m.amount) < Math.abs(t.amount) && dayDiff(m.date, t.date) <= 3);
+  for (let i = 0; i < c.length; i++) for (let j = i + 1; j < c.length; j++)
+    if (Math.abs(c[i].amount + c[j].amount - t.amount) < 0.005 && dayDiff(c[i].date, c[j].date) <= 1) return [c[i], c[j]];
+  return null;
+}
+function fixBankDupes(){
+  const drop = new Set(), byAcc = {};
+  for (const t of S.transactions) (byAcc[t.accountId] ||= []).push(t);
+  const score = t => (t.src !== 'ofx' ? 4 : 0) + (t.status === 'manual' ? 2 : 0) + (t.categoryId ? 1 : 0);
+  let n1 = 0, n2 = 0;
+  for (const list of Object.values(byAcc)){
+    // 1) mesmo movimento com e sem código do banco, mesmo valor, até 1 dia: fica o que tem mais trabalho seu
+    const byAmt = {}; for (const t of list) if (bankish(t)) (byAmt[Math.round(t.amount * 100)] ||= []).push(t);
+    const used = new Set();
+    for (const g of Object.values(byAmt)){
+      if (g.length < 2) continue;
+      for (const a of g.filter(t => fitOf(t))){
+        const b = g.find(b => b !== a && !fitOf(b) && !used.has(b) && !drop.has(b.id) && dayDiff(a.date, b.date) <= 1);
+        if (!b || used.has(a)) continue;
+        const [keep, gone] = score(b) >= score(a) ? [b, a] : [a, b];
+        used.add(keep); drop.add(gone.id); n1++;
+        keep.altIds = [...new Set([...(keep.altIds || []), gone.id, ...(gone.ofxId ? [gone.ofxId] : []), ...(gone.altIds || [])])];
+        if (!keep.categoryId && gone.categoryId){ keep.categoryId = gone.categoryId; keep.status = gone.status; if (gone.splits) keep.splits = gone.splits; }
+        if (keep.src === 'ofx' && keep.generic && !gone.generic){ keep.desc = gone.desc; keep.key = gone.key; keep.generic = false; }
+        if (!keep.att && gone.att) keep.att = gone.att;
+      }
+    }
+    // 2) um lançamento do banco que é a soma de duas parcelas do histórico ainda não conciliadas
+    const pool = list.filter(t => (t.src === 'mf' || t.src === 'manual') && !t.ofxId);
+    for (const t of list){
+      if (t.src !== 'ofx' || drop.has(t.id) || t.status === 'manual') continue;
+      if (pool.some(m => !m.ofxId && Math.abs(m.amount - t.amount) < 0.005 && dayDiff(m.date, t.date) <= 4)) continue;
+      const pair = mfPair(pool, t); if (!pair) continue;
+      for (const m of pair){ m.ofxId = t.id; m.bankDesc = t.desc; if (t.altIds) m.altIds = [...new Set([...(m.altIds || []), ...t.altIds])]; }
+      drop.add(t.id); n2++;
+    }
+  }
+  if (!drop.size) return 0;
+  S.transactions = S.transactions.filter(t => !drop.has(t.id));
+  save();
+  return n1 + n2;
+}
 function sumUpTo(accId, date){ let s = 0; for (const t of S.transactions) if (t.accountId === accId && t.date <= date) s += t.amount; return round2(s); }
 function lastStatement(accId){ let d = ''; for (const t of S.transactions) if (t.accountId === accId && (t.src === 'ofx' || t.ofxId) && t.date > d) d = t.date; return d; }
 
@@ -3239,6 +3296,7 @@ addEventListener('drop', e => {
 
 syncTrack();
 fixGenericFuel();
+{ const n = fixBankDupes(); if (n) setTimeout(() => toast(`Reparo: tirei ${n} lançamento(s) do banco que estavam contados duas vezes. Veja a Conciliação.`), 800); }
 render();
 if (SY.meta.on){ setSyncStatus('busy'); syncNow(); }
 setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 60000);
