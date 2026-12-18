@@ -265,6 +265,14 @@ mark{background:color-mix(in srgb,var(--accent) 25%,transparent);color:inherit;b
 @media (max-width:640px){#catpick{margin:auto auto 0;width:100vw;max-width:100vw;border-radius:18px 18px 0 0;max-height:88vh;overflow:hidden}}
 dialog::backdrop{background:rgba(10,15,25,.45);backdrop-filter:blur(2px)}
 dialog form{padding:20px 22px;display:grid;gap:13px}
+.clk{cursor:pointer;transition:transform .12s,box-shadow .12s,border-color .12s}
+.clk:hover{transform:translateY(-2px);box-shadow:0 0 0 1px rgba(56,225,255,.45),0 8px 26px rgba(56,225,255,.12)}
+.clk:focus-visible{outline:2px solid #38e1ff;outline-offset:2px}
+.drill-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:4px 0 14px}
+.drill-t{flex:1;min-width:180px}.drill-t h2{margin:0;font-size:18px}
+.drill-v{font-size:26px;font-weight:700}
+.drill-sub{font-size:13px;margin:18px 0 8px}
+.drill-grp td{border-top:1px solid rgba(56,225,255,.25);padding-top:12px}
 .impres{margin:0;padding-left:18px;display:grid;gap:6px;font-size:14px}
 .impres .ok{color:var(--pos)}
 .impres .bad{color:var(--neg)}
@@ -2524,15 +2532,73 @@ function vNow(){
   return `<div class="hero">
     <div class="hero-top"><b>Agora</b><span>${fmtDate(tdy)} · próximos 30 dias</span></div>
     <div class="hero-grid">
-      <div class="hstat"><div class="l">Saldo nas contas</div><div class="v num ${accs.length ? cls(saldo) : ''}">${accs.length ? money(saldo) : '—'}</div>
+      <div class="hstat clk" data-act="drill" data-k="saldo" role="button" tabindex="0" title="Ver detalhes"><div class="l">Saldo nas contas</div><div class="v num ${accs.length ? cls(saldo) : ''}">${accs.length ? money(saldo) : '—'}</div>
         <div class="s">${accs.length ? `${accs.length} conta(s)${oldest ? (stale ? ` · <span style="color:#ffd27a">saldo de ${fmtDate(oldest)}, desatualizado</span>` : ' · atualizado') : ''}` : `<button class="link" data-act="goto" data-tab="conc">Informar saldos →</button>`}</div></div>
-      <div class="hstat"><div class="l">A pagar</div><div class="v num vn">${money(pagar)}</div><div class="s">${n30.filter(s => s.amount < 0).length} compromisso(s)${late.length ? ` · <span style="color:#ffb4b4">${late.length} vencido(s)</span>` : ''}</div></div>
-      <div class="hstat"><div class="l">A receber</div><div class="v num vp">${money(receber)}</div><div class="s">${n30.filter(s => s.amount > 0).length} previsto(s)</div></div>
-      <div class="hstat main"><div class="l">Deve sobrar em 30 dias</div><div class="v num ${accs.length ? cls(sobra) : ''}">${accs.length ? money(sobra) : '—'}</div><div class="s">saldo + a receber − a pagar</div></div>
+      <div class="hstat clk" data-act="drill" data-k="pagar" role="button" tabindex="0" title="Ver detalhes"><div class="l">A pagar</div><div class="v num vn">${money(pagar)}</div><div class="s">${n30.filter(s => s.amount < 0).length} compromisso(s)${late.length ? ` · <span style="color:#ffb4b4">${late.length} vencido(s)</span>` : ''}</div></div>
+      <div class="hstat clk" data-act="drill" data-k="receber" role="button" tabindex="0" title="Ver detalhes"><div class="l">A receber</div><div class="v num vp">${money(receber)}</div><div class="s">${n30.filter(s => s.amount > 0).length} previsto(s)</div></div>
+      <div class="hstat main clk" data-act="drill" data-k="sobra" role="button" tabindex="0" title="Ver detalhes"><div class="l">Deve sobrar em 30 dias</div><div class="v num ${accs.length ? cls(sobra) : ''}">${accs.length ? money(sobra) : '—'}</div><div class="s">saldo + a receber − a pagar</div></div>
     </div></div>`;
+}
+// ==DETALHE== cada card do Resumo abre a lista do que forma o número, com Voltar
+function vDrill(k){
+  const tdy = todayStr(), d30 = addDays(tdy, 30);
+  const head = (title, sub, total, cls) => `<div class="drill-head"><button class="btn" data-act="drillback">‹ Voltar</button>
+    <div class="drill-t"><h2>${title}</h2><div class="muted">${sub}</div></div><div class="drill-v num ${cls}">${total}</div></div>`;
+  const where = t => `${esc(accName(t.accountId))}${t.categoryId ? ' · ' + esc(catName(t.categoryId)) : ' · <span class="tag">a classificar</span>'}`;
+  const row = (t, d) => `<tr><td class="num dcol">${fmtDate(d || t.date || t.due)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(d || t.date || t.due)} · </span>${where(t)}</div></td><td class="r num ${amtCls(t.amount)}">${money(t.amount)}</td></tr>`;
+  const table = (rows, empty) => `<div class="card" style="padding:6px 10px"><table class="stack">${rows || `<tr><td class="muted">${empty || 'Nada por aqui.'}</td></tr>`}</table></div>`;
+  // por categoria: total do grupo (com sinal) e, se pedido, os lançamentos
+  const grouped = (items, val, sign, items2 = true) => {
+    const g = {};
+    for (const t of items){ const c = t.categoryId || ''; (g[c] ||= { tot: 0, list: [] }); g[c].tot += val(t); g[c].list.push(t); }
+    return Object.entries(g).sort((a, b) => b[1].tot - a[1].tot).map(([c, x]) =>
+      `<tr class="drill-grp"><td colspan="2"><b>${c ? esc(catName(c)) : 'A classificar'}</b> <span class="muted">· ${x.list.length}</span></td><td class="r num ${sign < 0 ? 'neg' : 'pos'}"><b>${money(sign * x.tot)}</b></td></tr>`
+      + (items2 ? x.list.sort((a, b) => b.date.localeCompare(a.date)).map(t => row(t)).join('') : '')).join('');
+  };
+  if (k === 'saldo' || k === 'pagar' || k === 'receber' || k === 'sobra'){
+    const accs = Object.values(S.accounts).filter(a => a.balance != null).sort((a, b) => b.balance - a.balance);
+    const saldo = accs.reduce((s, a) => s + a.balance, 0);
+    const n30 = S.scheduled.filter(s => s.due >= tdy && s.due <= d30).sort((a, b) => a.due.localeCompare(b.due));
+    const pag = n30.filter(s => s.amount < 0), recv = n30.filter(s => s.amount > 0);
+    const pagar = -pag.reduce((a, s) => a + s.amount, 0), receber = recv.reduce((a, s) => a + s.amount, 0);
+    const late = S.scheduled.filter(s => s.due < tdy && s.due >= addDays(tdy, -45)).sort((a, b) => a.due.localeCompare(b.due));
+    if (k === 'saldo') return head('Saldo nas contas', `${accs.length} conta(s) · saldo informado pelo banco no último extrato`, money(saldo), saldo < 0 ? 'neg' : 'pos')
+      + table(accs.map(a => { const old = a.balanceDate && a.balanceDate < addDays(tdy, -7); return `<tr><td class="c-d"><b>${esc(a.name)}</b><div class="muted">saldo de ${a.balanceDate ? fmtDate(a.balanceDate) : '—'}${old ? ' · <span class="tag" style="color:#ffd27a">desatualizado: importe um extrato novo</span>' : ''}</div></td><td class="r num ${amtCls(a.balance)}" style="font-weight:600">${money(a.balance)}</td></tr>`; }).join(''), 'Nenhuma conta com saldo informado.')
+      + `<p class="muted">Contas sem saldo informado não entram na soma. <button class="link" data-act="goto" data-tab="conc">Ver em Conciliação →</button></p>`;
+    if (k === 'pagar') return head('A pagar nos próximos 30 dias', `${pag.length} compromisso(s) previsto(s) até ${fmtDate(d30)}`, money(-pagar), 'neg')
+      + table(pag.map(s => row(s, s.due)).join(''), 'Nenhum compromisso a pagar nos próximos 30 dias.')
+      + (late.length ? `<h3 class="drill-sub">Vencidos nos últimos 45 dias <span class="muted">(não entram no total; resolva em Conciliação)</span></h3>` + table(late.map(s => row(s, s.due)).join('')) + `<p><button class="btn small" data-act="goto" data-tab="conc">Resolver vencidos em Conciliação →</button></p>` : '');
+    if (k === 'receber') return head('A receber nos próximos 30 dias', `${recv.length} previsto(s) até ${fmtDate(d30)}`, money(receber), 'pos')
+      + table(recv.map(s => row(s, s.due)).join(''), 'Nada previsto para receber nos próximos 30 dias.');
+    // deve sobrar: a conta e o dia a dia
+    let run = saldo;
+    const daily = n30.map(s => { run += s.amount; return `<tr><td class="num dcol">${fmtDate(s.due)}</td><td class="c-d">${esc(s.desc)}<div class="muted"><span class="mdate">${fmtDate(s.due)} · </span>${where(s)}</div></td><td class="r num ${amtCls(s.amount)}">${money(s.amount)}</td><td class="r num ${amtCls(run)}" style="font-weight:600">${money(run)}</td></tr>`; }).join('');
+    const sobra = saldo + receber - pagar;
+    return head('Deve sobrar em 30 dias', `saldo + a receber − a pagar, até ${fmtDate(d30)}`, money(sobra), sobra < 0 ? 'neg' : 'pos')
+      + table(`<tr><td class="c-d">Saldo nas contas hoje</td><td class="r num ${amtCls(saldo)}">${money(saldo)}</td></tr>
+        <tr><td class="c-d">+ A receber</td><td class="r num pos">${money(receber)}</td></tr>
+        <tr><td class="c-d">− A pagar</td><td class="r num neg">${money(-pagar)}</td></tr>
+        <tr class="drill-grp"><td class="c-d"><b>= Deve sobrar</b></td><td class="r num ${amtCls(sobra)}"><b>${money(sobra)}</b></td></tr>`)
+      + `<h3 class="drill-sub">Dia a dia</h3>` + (daily ? `<div class="card" style="padding:6px 10px"><table class="stack"><tr><th>Data</th><th>Compromisso</th><th class="r">Valor</th><th class="r">Saldo previsto</th></tr>${daily}</table></div>` : table('', 'Nenhum compromisso previsto nos próximos 30 dias.'));
+  }
+  // entrou / saiu / sobrou: lançamentos do mês escolhido (e da área escolhida)
+  const ms = months(), m = UI.month && ms.includes(UI.month) ? UI.month : ms[0];
+  const inM = allParts().filter(t => t.date.startsWith(m) && inArea(t));
+  const ins = inM.filter(t => flowOf(t)[0]), outs = inM.filter(t => flowOf(t)[1]);
+  const rec = ins.reduce((a, t) => a + flowOf(t)[0], 0), desp = outs.reduce((a, t) => a + flowOf(t)[1], 0);
+  const sub = monthLabel(m) + (hasAreas() && UI.area !== 'tudo' ? ' · ' + AREAS[UI.area] : '');
+  const nt = '<p class="muted">Transferências entre suas contas, pagamento de fatura e aplicações não entram, para não contar o mesmo dinheiro duas vezes.</p>';
+  if (k === 'entrou') return head('Entrou', `${sub} · ${ins.length} lançamento(s)`, money(rec), 'pos') + table(grouped(ins, t => flowOf(t)[0], 1), 'Nada entrou neste mês.') + nt;
+  if (k === 'saiu') return head('Saiu', `${sub} · ${outs.length} lançamento(s)`, money(-desp), 'neg') + table(grouped(outs, t => flowOf(t)[1], -1), 'Nada saiu neste mês.') + nt;
+  return head('Sobrou no mês', `${sub} · entrou − saiu`, money(rec - desp), rec - desp < 0 ? 'neg' : 'pos')
+    + table(`<tr><td class="c-d">Entrou</td><td class="r num pos">${money(rec)}</td></tr><tr><td class="c-d">− Saiu</td><td class="r num neg">${money(-desp)}</td></tr><tr class="drill-grp"><td class="c-d"><b>= Sobrou</b></td><td class="r num ${amtCls(rec - desp)}"><b>${money(rec - desp)}</b></td></tr>`)
+    + `<h3 class="drill-sub">Entradas por categoria</h3>` + table(grouped(ins, t => flowOf(t)[0], 1, false), 'Nada entrou neste mês.')
+    + `<h3 class="drill-sub">Saídas por categoria</h3>` + table(grouped(outs, t => flowOf(t)[1], -1, false), 'Nada saiu neste mês.')
+    + `<p class="muted">Toque em <b>Entrou</b> ou <b>Saiu</b> no Resumo para ver cada lançamento.</p>`;
 }
 function vResumo(){
   if (!S.transactions.length) return emptyState();
+  if (UI.drill) return vDrill(UI.drill);
   const ms = months();
   if (!UI.month || !ms.includes(UI.month)) UI.month = ms[0];
   const m = UI.month, prevM = ms[ms.indexOf(m) + 1];
@@ -2585,9 +2651,9 @@ function vResumo(){
     ${!S.prefs.plano ? `<div class="warn"><span><b>Plano de contas por centro de custo</b> pronto para aplicar: organiza as categorias em ${CC_NAMES.join(', ')}.</span><button class="btn small" data-act="goto" data-tab="cat">Ver e aplicar</button></div>` : ''}
     ${pend.length ? `<div class="warn"><span><b>${pend.length} lançamento(s)</b> deste mês ainda sem categoria (${money(pend.reduce((s, t) => s + t.amount, 0))}). O resumo fica mais preciso depois de classificar.</span><button class="btn small" data-act="goto" data-tab="pend" data-pm="${m}">Classificar agora</button></div>` : ''}
     <div class="kpis">
-      <div class="kpi"><div class="l"><i style="background:var(--s1)"></i>Entrou</div><div class="v num pos">${money(rec)}</div>${kdelta(rec, pr, true)}</div>
-      <div class="kpi"><div class="l"><i style="background:var(--s2)"></i>Saiu</div><div class="v num neg">${money(desp)}</div>${kdelta(desp, pd, false)}</div>
-      <div class="kpi"><div class="l">Sobrou no mês</div><div class="v num ${amtCls(rec - desp)}">${money(rec - desp)}</div>${prevM ? kdelta(rec - desp, pr - pd, true) : ''}</div>
+      <div class="kpi clk" data-act="drill" data-k="entrou" role="button" tabindex="0" title="Ver detalhes"><div class="l"><i style="background:var(--s1)"></i>Entrou</div><div class="v num pos">${money(rec)}</div>${kdelta(rec, pr, true)}</div>
+      <div class="kpi clk" data-act="drill" data-k="saiu" role="button" tabindex="0" title="Ver detalhes"><div class="l"><i style="background:var(--s2)"></i>Saiu</div><div class="v num neg">${money(desp)}</div>${kdelta(desp, pd, false)}</div>
+      <div class="kpi clk" data-act="drill" data-k="sobrou" role="button" tabindex="0" title="Ver detalhes"><div class="l">Sobrou no mês</div><div class="v num ${amtCls(rec - desp)}">${money(rec - desp)}</div>${prevM ? kdelta(rec - desp, pr - pd, true) : ''}</div>
     </div>
     ${vBudget(m, ms, byGroup, cur)}
     <div class="grid2">
@@ -3140,7 +3206,10 @@ function download(name, content, type){
 }
 
 // ---------- eventos ----------
-$('#nav').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b){ UI.tab = b.dataset.tab; if (UI.tab === 'pend') UI.pm = ''; render(); scrollTo(0, 0); } });
+function closeDrill(){ if (!UI.drill) return; UI.drill = null; render(); scrollTo(0, UI.drillY || 0); }
+addEventListener('popstate', () => closeDrill());
+$('#main').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-act=drill]')){ e.preventDefault(); e.target.click(); } });
+$('#nav').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b){ UI.drill = null; UI.tab = b.dataset.tab; if (UI.tab === 'pend') UI.pm = ''; render(); scrollTo(0, 0); } });
 $('#btnImport').onclick = () => $('#file').click();
 $('#syncdot').onclick = () => { if (SY.status === 'ok' || SY.status === 'offline') syncNow(); else { UI.tab = 'contas'; render(); } };
 $('#btnNew').onclick = $('#fab').onclick = () => openNew();
@@ -3160,7 +3229,9 @@ main.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'SELECT' || b.tagName === 'INPUT') return;
   const a = b.dataset.act, id = b.dataset.id, key = b.dataset.key;
   if (a === 'import') $('#file').click();
-  else if (a === 'goto'){ UI.tab = b.dataset.tab; if (UI.tab === 'pend') UI.pm = b.dataset.pm || ''; render(); scrollTo(0, 0); }
+  else if (a === 'drill'){ UI.drillY = scrollY; UI.drill = b.dataset.k; history.pushState({ drill: UI.drill }, ''); render(); scrollTo(0, 0); }
+  else if (a === 'drillback'){ if (history.state && history.state.drill) history.back(); else closeDrill(); }
+  else if (a === 'goto'){ UI.drill = null; UI.tab = b.dataset.tab; if (UI.tab === 'pend') UI.pm = b.dataset.pm || ''; render(); scrollTo(0, 0); }
   else if (a === 'toggle'){ UI.open.has(key) ? UI.open.delete(key) : UI.open.add(key); render(); }
   else if (a === 'mstep'){ const ms = months(), i = ms.indexOf(UI.month) + (+b.dataset.d); if (ms[i]){ UI.month = ms[i]; render(); } }
   else if (a === 'attview'){ const it = S.transactions.find(x => x.id === id) || S.scheduled.find(x => x.id === id); if (it && it.att) openAttachments(it); }
