@@ -886,6 +886,38 @@ function parseC6PDF(pages){
   st.summary = `extrato C6 de ${fmtDate(ds[0])} a ${fmtDate(ds[ds.length - 1])}`;
   return [st];
 }
+// ---------- PDF da XP (Conta Digital XP | Extrato) ----------
+// linhas "dd/mm/aa às hh:mm:ss Descrição -R$1.234,56 R$9.876,54", da mais nova para a mais antiga, com o saldo depois de cada uma
+function parseXPPDF(pages){
+  const lines = pages.flat().map(r => r.segs.map(g => g.s).join(' ').replace(/\s+/g, ' ').trim());
+  const all = lines.join('\n');
+  if (!/Conta Digital XP/i.test(all) || !/Banco XP/i.test(all)) return null;
+  const acct = (/Conta:\s*(\d+)/.exec(all) || [])[1] || '';
+  const st = { isCC: false, org: 'Banco XP S.A.', bankId: '348', acctId: acct, txs: [], checks: [], pdf: true };
+  const mv = (neg, n) => (neg ? -1 : 1) * +n.replace(/\./g, '').replace(',', '.');
+  const r2 = x => Math.round(x * 100) / 100;
+  const rows = [];
+  for (const t of lines){
+    const m = /^(\d\d)\/(\d\d)\/(\d\d) às \d\d:\d\d(?::\d\d)?\s*(.+?)\s*(-)?\s*R\$\s*([\d.]+,\d\d) (-)?\s*R\$\s*([\d.]+,\d\d)$/.exec(t);
+    if (m) rows.push({ date: `20${m[3]}-${m[2]}-${m[1]}`, desc: m[4].trim(), amount: mv(m[5], m[6]), bal: mv(m[7], m[8]) });
+  }
+  if (!rows.length) return null;
+  rows.reverse();   // da mais antiga para a mais nova
+  st.opening = r2(rows[0].bal - rows[0].amount); st.openingDate = rows[0].date;
+  let run = st.opening;
+  for (const r of rows){
+    run = r2(run + r.amount);
+    st.txs.push({ fitid: '', date: r.date, amount: r.amount, desc: r.desc });
+    st.checks.push({ date: r.date, bank: r.bal, calc: run });
+    run = r.bal;
+  }
+  const last = rows[rows.length - 1]; st.balance = last.bal; st.balanceDate = last.date;
+  const fim = /Saldo dispon.vel no final do per.odo filtrado:\s*(-)?\s*R\$\s*([\d.]+,\d\d)/i.exec(all.replace(/ﬁ/g, 'fi'));
+  if (fim) st.checks.push({ date: last.date, bank: mv(fim[1], fim[2]), calc: last.bal });
+  st.ok = st.checks.every(c => Math.abs(c.bank - c.calc) < 0.01);
+  st.summary = `extrato XP de ${fmtDate(rows[0].date)} a ${fmtDate(last.date)}`;
+  return [st];
+}
 function parseSantanderCard(lines, all){
   const due = /Vencimento\s+(?:R\$\s*[\d.,]+\s+)?(\d\d)\/(\d\d)\/(\d{4})/.exec(all) || /(\d\d)\/(\d\d)\/(\d{4})/.exec(all.slice(all.indexOf('Vencimento')));
   if (!due) return null;
@@ -1681,8 +1713,8 @@ async function importFiles(files){
         }
       }
       if (!pages){ bad.push(f.name + (why || ' (senha não conferiu)')); continue; }
-      stmts = parseSantanderPDF(pages) || parseC6PDF(pages);
-      if (!stmts){ bad.push(f.name + ' (por enquanto leio PDF do Santander, extrato e fatura, e o extrato da conta do C6)'); continue; }
+      stmts = parseSantanderPDF(pages) || parseC6PDF(pages) || parseXPPDF(pages);
+      if (!stmts){ bad.push(f.name + ' (por enquanto leio PDF do Santander, extrato e fatura, e o extrato da conta do C6 e da XP)'); continue; }
       importOFX(stmts, f.name, R);
       for (const st of stmts) R.pdf.push(st);
       continue;
