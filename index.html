@@ -841,6 +841,51 @@ function parseSantanderAccount(lines, all){
   st.summary = `extrato ${MESES[month - 1]}/${year}`;
   return [st];
 }
+// ---------- PDF do C6 Bank (extrato da conta, exportado pelo app) ----------
+// linhas "dd/mm dd/mm Tipo Descrição -R$ 1.234,56" agrupadas por mês, com "Saldo contábil do dia" para conferir
+function parseC6PDF(pages){
+  const lines = pages.flat().map(r => r.segs.map(g => g.s).join(' ').replace(/\s+/g, ' ').trim());
+  const all = lines.join('\n');
+  if (!/Extrato da conta/i.test(all) || !/C6 Bank/i.test(all)) return null;
+  const acct = (/Conta:\s*(\d+)/.exec(all) || [])[1] || '';
+  const st = { isCC: false, org: 'BANCO C6 S.A.', bankId: '336', acctId: acct, txs: [], checks: [], pdf: true };
+  const mv = n => +n.replace(/\./g, '').replace(',', '.');
+  const r2 = x => Math.round(x * 100) / 100;
+  let year = null, mon = null, months = [];
+  const saldos = [], proc = [];   // o "saldo contábil do dia" segue a data de processamento, não a da transação
+  for (const t of lines){
+    const h = /^([A-Za-zÀ-ú]+) (\d{4})\s*\(.*Entradas:\s*R\$\s*([\d.]+,\d\d).*Sa[ií]das:\s*R\$\s*([\d.]+,\d\d)/.exec(t);
+    if (h && MESES.includes(plain(h[1]).toLowerCase())){
+      year = +h[2]; mon = { m: MESES.indexOf(plain(h[1]).toLowerCase()) + 1, inn: mv(h[3]), out: mv(h[4]), sin: 0, sout: 0 }; months.push(mon); continue;
+    }
+    const sb = /^Saldo cont[aá]bil do dia (\d\d)\/(\d\d)\/(\d\d)\s+(-)?\s*R\$\s*([\d.]+,\d\d)$/.exec(t);
+    if (sb){
+      saldos.push({ date: `20${sb[3]}-${sb[2]}-${sb[1]}`, bank: (sb[4] ? -1 : 1) * mv(sb[5]) }); continue;
+    }
+    const m = /^(\d\d)\/(\d\d) (\d\d)\/(\d\d) (.+?) (-)?\s*R\$\s*([\d.]+,\d\d)$/.exec(t);
+    if (!m || !year) continue;
+    const amount = (m[6] ? -1 : 1) * mv(m[7]);
+    const y = mon && +m[2] > mon.m ? year - 1 : year;   // compra de fim de mês processada no mês seguinte
+    const desc = m[5].replace(/^(Entrada|Sa[ií]da) PIX\s+/i, '').trim();
+    st.txs.push({ fitid: '', date: `${y}-${m[2]}-${m[1]}`, amount, desc });
+    proc.push({ date: `${mon && +m[4] < mon.m && mon.m === 12 ? year + 1 : mon && +m[4] > mon.m + 1 ? year - 1 : year}-${m[4]}-${m[3]}`, amount });
+    if (mon){ if (amount > 0) mon.sin = r2(mon.sin + amount); else mon.sout = r2(mon.sout - amount); }
+  }
+  if (!st.txs.length) return null;
+  const upTo = d => r2(proc.filter(x => x.date <= d).reduce((a, x) => a + x.amount, 0));
+  if (saldos.length){
+    const f = saldos[0]; st.opening = r2(f.bank - upTo(f.date)); st.openingDate = st.txs.map(x => x.date).sort()[0];
+    for (const x of saldos) st.checks.push({ date: x.date, bank: x.bank, calc: r2(st.opening + upTo(x.date)) });
+    const last = saldos[saldos.length - 1]; st.balance = last.bank; st.balanceDate = last.date;
+  }
+  const exp = /^\d\d\/\d\d\/\d{4} a (\d\d)\/(\d\d)\/(\d{4})\s+(-)?\s*R\$\s*([\d.]+,\d\d)$/m.exec(all);
+  if (exp && st.opening != null){ const d = `${exp[3]}-${exp[2]}-${exp[1]}`, bal = (exp[4] ? -1 : 1) * mv(exp[5]); st.checks.push({ date: d, bank: bal, calc: r2(st.opening + upTo(d)) }); st.balance = bal; st.balanceDate = d; }
+  st.ok = st.checks.length > 0 && st.checks.every(c => Math.abs(c.bank - c.calc) < 0.01)
+    && months.every(x => Math.abs(x.sin - x.inn) < 0.01 && Math.abs(x.sout - x.out) < 0.01);
+  const ds = st.txs.map(x => x.date).sort();
+  st.summary = `extrato C6 de ${fmtDate(ds[0])} a ${fmtDate(ds[ds.length - 1])}`;
+  return [st];
+}
 function parseSantanderCard(lines, all){
   const due = /Vencimento\s+(?:R\$\s*[\d.,]+\s+)?(\d\d)\/(\d\d)\/(\d{4})/.exec(all) || /(\d\d)\/(\d\d)\/(\d{4})/.exec(all.slice(all.indexOf('Vencimento')));
   if (!due) return null;
@@ -1400,7 +1445,8 @@ function chooseMfAccount(st, fname){
 }
 function importOFX(stmts, fname, R){
   const existing = new Set();
-  for (const t of S.transactions){ existing.add(t.id); if (t.ofxId) existing.add(t.ofxId); }
+  for (const t of S.transactions){ existing.add(t.id); if (t.ofxId) existing.add(t.ofxId); if (t.altIds) t.altIds.forEach(x => existing.add(x)); }
+  const claimed = new Set();
   for (const st of stmts){
     const ofxAcc = (st.isCC ? 'cc' : 'ba') + ':' + (st.bankId || plain(st.org)) + ':' + (st.acctId || fname);
     let accId = S.accountMap[ofxAcc] || ofxAcc;
@@ -1424,6 +1470,14 @@ function importOFX(stmts, fname, R){
       const id = base + '#' + seen[base];
       if (existing.has(id)){ R.dup++; continue; }
       existing.add(id);
+      // PDF x OFX da mesma conta: o PDF não tem o código (FITID) de cada movimento; reconhece pelo valor e pelo dia
+      const twin = S.transactions.find(o => o.accountId === accId && o.src === 'ofx' && !o.pdf !== !st.pdf && !claimed.has(o)
+        && Math.abs(o.amount - t.amount) < 0.005 && dayDiff(o.date, t.date) <= 1);
+      if (twin){
+        claimed.add(twin); (twin.altIds ||= []).push(id); R.dup++;
+        if (st.pdf && twin.generic && t.desc){ const k = txKey(t.desc, '', t.amount); twin.bankDesc = twin.desc; twin.desc = t.desc; twin.key = k.key; twin.generic = k.generic; R.better = (R.better || 0) + 1; }
+        continue;
+      }
       const { key, generic } = txKey(t.desc, '', t.amount);
       // 1) já está no histórico do Minhas Finanças? (mesma conta, mesmo valor, data próxima)
       let best = null, bestD = 5;
@@ -1437,7 +1491,7 @@ function importOFX(stmts, fname, R){
         if (!generic && best.categoryId && !isWeak(best.categoryId)){ R.taught[key] ||= {}; R.taught[key][best.categoryId] = (R.taught[key][best.categoryId] || 0) + 1; }
         continue;
       }
-      const tx = { id, accountId: accId, date: t.date, amount: t.amount, desc: t.desc, key, generic, src: 'ofx' };
+      const tx = { id, accountId: accId, date: t.date, amount: t.amount, desc: t.desc, key, generic, src: 'ofx', ...(st.pdf ? { pdf: 1 } : {}) };
       // 2) era um compromisso previsto?
       const si = S.scheduled.findIndex(s => s.accountId === accId && Math.sign(s.amount) === Math.sign(t.amount) &&
         Math.abs(s.amount - t.amount) <= Math.max(1, Math.abs(s.amount) * 0.03) && dayDiff(s.due, t.date) <= 7);
@@ -1576,12 +1630,12 @@ function importMF(rows, fname, R){
 
 // lê o texto do PDF com posição (pdf.js, carregado só quando precisa)
 let pdfjsLib = null;
-async function pdfPages(buf){
+async function pdfPages(buf, password){
   if (!pdfjsLib){
     pdfjsLib = await import('./vendor/pdf.min.mjs');
     pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', location.href).href;
   }
-  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf), verbosity: 0 }).promise;
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf), verbosity: 0, ...(password ? { password } : {}) }).promise;
   const pages = [];
   for (let p = 1; p <= doc.numPages; p++){
     const tc = await (await doc.getPage(p)).getTextContent();
@@ -1616,9 +1670,19 @@ async function importFiles(files){
   for (const f of files){
     if (/\.pdf$/i.test(f.name)){
       let stmts = null;
-      try { stmts = parseSantanderPDF(await pdfPages(await f.arrayBuffer())); }
-      catch (e) { bad.push(f.name + (location.protocol === 'file:' ? ' (PDF só funciona abrindo o app pelo link publicado)' : ' (erro ao ler o PDF)')); continue; }
-      if (!stmts){ bad.push(f.name + ' (por enquanto leio PDF do Santander: extrato consolidado e fatura do cartão)'); continue; }
+      let pages = null, pw = '', why = '';
+      for (let tries = 0; tries < 4 && !pages; tries++){
+        try { pages = await pdfPages(await f.arrayBuffer(), pw); }
+        catch (e) {
+          if (e && e.name === 'PasswordException'){
+            pw = prompt(`O PDF "${f.name}" tem senha.${tries ? ' A senha não abriu; tente de novo.' : ''}\nDigite a senha (no C6: os 6 primeiros números do CNPJ ou do CPF):`);
+            if (!pw){ why = ' (precisa da senha para abrir)'; break; }
+          } else { why = location.protocol === 'file:' ? ' (PDF só funciona abrindo o app pelo link publicado)' : ' (erro ao ler o PDF)'; break; }
+        }
+      }
+      if (!pages){ bad.push(f.name + (why || ' (senha não conferiu)')); continue; }
+      stmts = parseSantanderPDF(pages) || parseC6PDF(pages);
+      if (!stmts){ bad.push(f.name + ' (por enquanto leio PDF do Santander, extrato e fatura, e o extrato da conta do C6)'); continue; }
       importOFX(stmts, f.name, R);
       for (const st of stmts) R.pdf.push(st);
       continue;
@@ -1653,7 +1717,7 @@ async function importFiles(files){
   else if (R.mf) parts.push(`Minhas Finanças (${R.mf === 'despesa' ? 'despesas' : 'receitas'}):${R.added} lançamentos, ${R.learned} fornecedores aprendidos, ${R.sched} compromissos previstos.` + (R.fixed ? ` ${R.fixed} que estavam em "Outros" foram reclassificados.` : '') + (R.rec ? ` ${R.rec} já tinham vindo do extrato e foram conciliados.` : ''));
   else if (R.added || R.rec) parts.push(`${R.added} lançamentos novos (${R.auto} classificados sozinhos).` + (R.rec ? ` ${R.rec} já estavam no histórico e foram conciliados.` : '') + (R.sched ? ` ${R.sched} eram compromissos previstos.` : '') + (taught ? ` Aprendi ${taught} descrições do banco.` : ''));
   else parts.push('Nenhum lançamento novo.');
-  if (R.dup) parts.push(`${R.dup} já existiam e foram ignorados.`);
+  if (R.dup) parts.push(`${R.dup} já existiam e foram ignorados.` + (R.better ? ` ${R.better} deles ganharam a descrição completa do PDF (para quem foi o PIX).` : ''));
   for (const st of R.pdf) parts.push(st.ok ? `✓ ${st.summary}: conferi ${st.isCC ? 'os totais da fatura' : 'o saldo dia a dia'}, bate com o banco.`
     : `⚠ ${st.summary}: ${st.isCC ? 'os totais' : 'o saldo'} não bateu com o banco. Confira em Conciliação.`);
   if (bad.length) parts.push(`Não consegui ler: ${bad.join(', ')}.`);
