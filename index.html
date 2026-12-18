@@ -267,7 +267,7 @@ dialog::backdrop{background:rgba(10,15,25,.45);backdrop-filter:blur(2px)}
 dialog form{padding:20px 22px;display:grid;gap:13px}
 .clk{cursor:pointer;transition:transform .12s,box-shadow .12s,border-color .12s}
 .clk:hover{transform:translateY(-2px);box-shadow:0 0 0 1px rgba(56,225,255,.45),0 8px 26px rgba(56,225,255,.12)}
-#fedit :disabled{opacity:.5;cursor:not-allowed}#fedit label:has(:disabled){opacity:.75}.erow{cursor:pointer}.ext-nav{justify-content:center;gap:14px;margin:4px 0 10px}.ext-nav b{min-width:90px;text-align:center}.ext-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.ext-sum>div{display:flex;flex-direction:column;gap:2px}.ext-sum b{font-size:1.05em}@media(max-width:700px){.ext-sum{grid-template-columns:1fr 1fr}}.erow:hover>td{background:rgba(56,225,255,.06)}
+#fedit :disabled{opacity:.5;cursor:not-allowed}#fedit label:has(:disabled){opacity:.75}.erow{cursor:pointer}.dupbox{border:1px solid #ffd27a;background:rgba(255,210,122,.08);border-radius:12px;padding:10px 12px;display:grid;gap:6px}.dup-it{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.06)}.q-card{display:grid;gap:8px;padding:18px}.q-pos{font-size:.85em}.q-name{font-size:1.25em;font-weight:700;line-height:1.25;word-break:break-word}.q-amt{font-size:1.6em;font-weight:700}.q-ex{font-size:.9em}.q-cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:6px}.q-cat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px 14px;min-height:64px;border-radius:12px;border:1px solid rgba(56,225,255,.25);background:rgba(56,225,255,.06);color:inherit;font:inherit;font-weight:600;cursor:pointer}.q-cat span{font-size:.72em;font-weight:500;opacity:.7}.q-cat.sug{border-color:#38e1ff;background:rgba(56,225,255,.16)}.q-cat:active{transform:scale(.97)}.q-more{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}.q-more select{flex:1 1 200px;min-width:0}@media(max-width:700px){.q-cats{grid-template-columns:1fr 1fr}}.ext-nav{justify-content:center;gap:14px;margin:4px 0 10px}.ext-nav b{min-width:90px;text-align:center}.ext-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.ext-sum>div{display:flex;flex-direction:column;gap:2px}.ext-sum b{font-size:1.05em}@media(max-width:700px){.ext-sum{grid-template-columns:1fr 1fr}}.erow:hover>td{background:rgba(56,225,255,.06)}
 .clk:focus-visible{outline:2px solid #38e1ff;outline-offset:2px}
 .drill-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:4px 0 14px}
 .drill-t{flex:1;min-width:180px}.drill-t h2{margin:0;font-size:18px}
@@ -1497,7 +1497,7 @@ async function openAttachments(item){
 }
 // ==END ANEXOS==
 
-const UI = { area: S.prefs.area || 'tudo', tab: 'resumo', month: null, pm: '', budEdit: false, f: { month: '', acc: '', cat: '', q: '' }, open: new Set(), openG: new Set(), lq: '' };
+const UI = { area: S.prefs.area || 'tudo', tab: 'resumo', month: null, pm: '', budEdit: false, f: { month: '', acc: '', cat: '', q: '' }, open: new Set(), openG: new Set(), lq: '', qSkip: new Set() };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -2212,6 +2212,7 @@ function openNew(){
     <div class="two"><label>Repetir<select name="rep"><option value="1">Não repetir</option><option value="parc">Parcelado</option><option value="mes">Todo mês</option></select></label>
       <label id="nwrap" hidden>Quantas vezes<input type="number" name="n" min="2" max="360" value="2"></label></div>
     <p class="muted" id="fnote" style="margin:0">Quando o extrato do banco chegar, o app reconhece este lançamento pelo valor e pela data e concilia sozinho.</p>
+    <div id="dupbox" class="dupbox" hidden></div>
     <div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-x="cancel">Cancelar</button><button class="btn primary">Salvar</button></div>
   </form>`;
   const f = dlg.querySelector('form');
@@ -2321,6 +2322,8 @@ function openNew(){
     f.querySelector('#fnote').textContent = s;
   };
   f.addEventListener('input', note);
+  f.addEventListener('change', e => { if (['valor', 'data', 'conta', 'tipo', 'sit'].includes(e.target.name)) f.querySelector('#dupbox').hidden = true; });
+  f.valor.addEventListener('input', () => { f.querySelector('#dupbox').hidden = true; });
   f.data.addEventListener('change', () => { if (f.data.value > todayStr()) f.sit.value = 'prev'; note(); });
   f.querySelectorAll('[name=tipo]').forEach(r => r.addEventListener('change', () => { f.cat.innerHTML = catOptions(null, f.tipo.value === 'receita' ? 1 : -1); }));
   f.cat.addEventListener('change', () => { if (f.cat.value === '__new'){ const id = newCategory(f.tipo.value === 'receita' ? 1 : -1); f.cat.innerHTML = catOptions(id, f.tipo.value === 'receita' ? 1 : -1); } });
@@ -2396,6 +2399,20 @@ function openNew(){
     }
     if (!f.cat.value || f.cat.value === '__new') return toast('Escolha a categoria.');
     if (!S.accounts[f.conta.value]) return toast('Escolha a conta.');
+    // parece já lançado? (mesmo valor perto da data, ou valor parecido no mesmo dia, em qualquer conta)
+    if (f.sit.value === 'pago' && !f.dataset.dupOk){
+      const dups = similarTxs(sgn() * v, f.data.value);
+      if (dups.length){
+        const db = f.querySelector('#dupbox');
+        db.innerHTML = `<b>Isto já não está lançado?</b><div class="muted">Achei ${dups.length === 1 ? 'um lançamento parecido' : 'lançamentos parecidos'}:</div>`
+          + dups.map(t => `<div class="dup-it"><span>${fmtDate(t.date)} · ${esc(accName(t.accountId))}<br><span class="muted">${esc(t.desc.length > 60 ? t.desc.slice(0, 60) + '…' : t.desc)}</span></span><b class="num ${amtCls(t.amount)}">${money(t.amount)}</b></div>`).join('')
+          + `<div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap"><button type="button" class="btn" data-x="dupsame">É o mesmo, não salvar</button><button type="button" class="btn primary" data-x="dupnew">É outro, salvar</button></div>`;
+        db.hidden = false; db.scrollIntoView({ block: 'nearest' });
+        db.querySelector('[data-x=dupsame]').onclick = () => { dlg.close(); toast('Ok, não salvei: já estava lançado.'); };
+        db.querySelector('[data-x=dupnew]').onclick = () => { f.dataset.dupOk = '1'; f.requestSubmit(); };
+        return;
+      }
+    }
     saveManual({ kind: f.tipo.value, desc: f.desc.value.trim(), value: v, date: f.data.value, accountId: f.conta.value,
       categoryId: f.cat.value, splits, paid: f.sit.value === 'pago', rep: f.rep.value, n: Math.max(2, Math.min(360, +f.n.value || 2)), att: draft.att });
     dlg.close();
@@ -2428,6 +2445,16 @@ function saveTransfer(o){
   S.transactions.sort((a, b) => b.date.localeCompare(a.date));
   save(); render();
   toast((nt ? `Transferência salva: ${money(o.value)} de ${fromN} para ${toN}.` : '') + (ns ? ` ${ns / 2} transferência(s) prevista(s); aparecem em "Compromissos previstos".` : ''));
+}
+function similarTxs(amount, date){
+  const out = [];
+  for (const t of S.transactions){
+    if (Math.sign(t.amount) !== Math.sign(amount) || t.categoryId === 'transf') continue;
+    const dd = dayDiff(t.date, date), a = Math.abs(t.amount), b = Math.abs(amount);
+    const same = Math.abs(a - b) < 0.005 && dd <= 3, near = dd <= 1 && Math.min(a, b) / Math.max(a, b) >= 0.75;
+    if (same || near) out.push({ t, sc: dd + (same ? 0 : 2) + Math.abs(a - b) / b });
+  }
+  return out.sort((x, y) => x.sc - y.sc).slice(0, 3).map(x => x.t);
 }
 function saveManual(o){
   // anexos: guarda no aparelho e põe na fila de envio para a nuvem
@@ -2472,6 +2499,7 @@ function openEdit(id){
       <label>${isSch ? 'Vencimento' : 'Data'}<input type="date" name="data" value="${date0}" required${lock}></label></div>
     <div class="two"><label>Conta<select name="conta"${lock}>${accOptions(t.accountId)}</select></label>
       <label id="ecatwrap"${hasSplit ? ' hidden' : ''}>Categoria<select name="cat">${catOptions(t.categoryId, t.amount, '— a classificar —')}</select></label></div>
+    ${!hasSplit && !isSch ? '<button type="button" class="link" data-x="dosplit" style="justify-self:start;font-weight:600">✂ Dividir em mais de uma categoria (ex.: cigarro + lanche)</button>' : ''}
     ${hasSplit ? `<p class="muted" style="margin:0">✂ Rateado: ${t.splits.map(p => esc(shortCat(p.categoryId)) + ' ' + money(p.amount)).join(' + ')}.
       ${isSch ? '' : '<button type="button" class="link" data-x="split" style="font-weight:600">Ajustar o rateio</button>'}
       <button type="button" class="link" data-x="unsplit" style="font-weight:600">Pôr tudo numa categoria só</button></p>` : ''}
@@ -2481,7 +2509,7 @@ function openEdit(id){
       <span class="row" style="gap:8px"><button type="button" class="btn" data-x="cancel">Cancelar</button><button class="btn primary">Salvar</button></span></div>
   </form>`;
   const f = dlg.querySelector('form');
-  let unsplit = false;
+  let unsplit = false, wantSplit = false;
   const sgn = () => f.tipo.value === 'receita' ? 1 : -1;
   f.querySelectorAll('[name=tipo]').forEach(r => r.addEventListener('change', () => { const c = f.cat.value; f.cat.innerHTML = catOptions(c, sgn(), '— a classificar —'); }));
   f.cat.addEventListener('change', () => { if (f.cat.value === '__new'){ const c = newCategory(sgn()); f.cat.innerHTML = catOptions(c || t.categoryId, sgn(), '— a classificar —'); } });
@@ -2495,6 +2523,7 @@ function openEdit(id){
     const x = (e.target.closest('[data-x]') || {}).dataset?.x; if (!x) return;
     if (x === 'cancel') dlg.close();
     else if (x === 'split'){ dlg.close(); openSplit(t.id); }
+    else if (x === 'dosplit'){ wantSplit = true; f.requestSubmit(); }
     else if (x === 'unsplit'){ unsplit = true; f.querySelector('#ecatwrap').hidden = false; e.target.closest('p').hidden = true; }
     else if (x === 'del'){
       if (!confirm(`Excluir "${t.desc}" (${money(t.amount)} em ${fmtDate(date0)})?`)) return;
@@ -2504,6 +2533,7 @@ function openEdit(id){
   });
   f.onsubmit = e => {
     e.preventDefault();
+    const ws = wantSplit; wantSplit = false;
     const desc = f.desc.value.trim(); if (!desc){ f.desc.focus(); return toast('Informe a descrição.'); }
     let cat = f.cat.value; if (cat === '__new') cat = '';
     if (!bank){
@@ -2526,6 +2556,7 @@ function openEdit(id){
     const catChanged = !t.splits && (cat || null) !== (t.categoryId || null);
     if (!isSch) S.transactions.sort((a, b) => b.date.localeCompare(a.date));
     dlg.close();
+    if (ws) setTimeout(() => openSplit(t.id), 60);
     if (catChanged && !isSch){ setTxCat(t.id, cat, true); render(); return; }
     if (catChanged) t.categoryId = cat || null;
     if (!isSch && unsplit && !catChanged && t.categoryId) t.status = 'manual';
@@ -2972,8 +3003,72 @@ function txRow(t, placeholder){
     <td class="r">${t.suggestedId ? `<button class="chip" data-act="txaccept" data-id="${esc(t.id)}" data-cat="${esc(t.suggestedId)}" title="${esc(catName(t.suggestedId))}">✓ ${esc(shortCat(t.suggestedId))}</button>` : ''}${t.generic ? '' : altCats(t.key, t.suggestedId).map(id => ` <button class="chip alt" data-act="txaccept" data-id="${esc(t.id)}" data-cat="${esc(id)}" title="${esc(catName(id))}">${esc(shortCat(id))}</button>`).join('')}</td>
     <td class="r"><span class="nowrap"><select data-act="tcat" data-id="${esc(t.id)}" data-amt="${t.amount}">${catOptions(null, t.amount, placeholder)}</select> <button class="btn small icon" data-act="split" data-id="${esc(t.id)}" title="Ratear em mais de uma categoria">✂</button></span></td></tr>`;
 }
+// ---------- classificar rápido: um item por vez, categorias como botões grandes ----------
+function quickItems(){
+  const out = [];
+  for (const g of pendingGroups(UI.pm)){
+    if (g.generic) for (const t of g.txs) out.push({ qk: 'T|' + t.id, id: t.id, txs: [t], total: t.amount, sug: t.suggestedId, generic: true });
+    else out.push({ qk: 'K|' + g.key, key: g.key, txs: g.txs, total: g.total, sug: g.suggestedId });
+  }
+  return out;
+}
+// categorias para oferecer: sugestão, histórico do fornecedor e as mais usadas por você no mesmo sentido (gasto ou entrada)
+function quickCats(it){
+  const ids = [];
+  const add = id => { if (id && cat(id) && !isWeak(id) && !ids.includes(id)) ids.push(id); };
+  add(it.sug);
+  if (!it.generic) altCats(it.key, it.sug).forEach(add);
+  const since = addDays(todayStr(), -180), cnt = {};
+  for (const t of S.transactions) if (t.categoryId && t.date >= since && Math.sign(t.amount) === Math.sign(it.total) && t.categoryId !== 'transf') cnt[t.categoryId] = (cnt[t.categoryId] || 0) + 1;
+  Object.entries(cnt).sort((a, b) => b[1] - a[1]).forEach(([id]) => { if (ids.length < 6) add(id); });
+  return ids.slice(0, 6);
+}
+function quickAssign(qk, catId){
+  const it = quickItems().find(x => x.qk === qk); if (!it || !cat(catId)) return;
+  const key = it.txs[0].key;
+  UI.qUndo = { qk, snap: it.generic ? it.txs.map(t => [t.id, t.categoryId, t.status, t.suggestedId]) : S.transactions.filter(t => t.key === key && !t.categoryId).map(t => [t.id, t.categoryId, t.status, t.suggestedId]),
+    key, learned: S.learned[key], hint: S.hints[key], name: it.generic ? it.txs[0].desc : title(key), cat: catId };
+  if (it.generic){ const t = it.txs[0]; t.categoryId = catId; t.status = 'manual'; t.suggestedId = null; reapplyPending(); save(); render(); updateBadge(); }
+  else assignGroup(key, catId);
+}
+function quickUndo(){
+  const u = UI.qUndo; if (!u) return;
+  const by = new Map(S.transactions.map(t => [t.id, t]));
+  for (const [id, c, st, sg] of u.snap){ const t = by.get(id); if (t){ t.categoryId = c; t.status = st; t.suggestedId = sg; } }
+  if (u.learned === undefined) delete S.learned[u.key]; else S.learned[u.key] = u.learned;
+  if (u.hint === undefined) delete S.hints[u.key]; else S.hints[u.key] = u.hint;
+  UI.qSkip.delete(u.qk); UI.qUndo = null;
+  reapplyPending(); save(); render(); updateBadge(); toast('Desfeito.');
+}
+function vQuick(){
+  const all = quickItems(), left = all.filter(x => !UI.qSkip.has(x.qk));
+  const top = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><button class="btn" data-act="quickoff">‹ Ver a lista</button>
+    <span class="muted">${all.length ? `Faltam <b>${all.reduce((s, x) => s + x.txs.length, 0)}</b> lançamento(s)${UI.qSkip.size ? ` · ${UI.qSkip.size} pulado(s)` : ''}` : ''}</span></div>`;
+  const undo = UI.qUndo ? `<p class="muted q-undo">Último: “${esc(UI.qUndo.name)}” → ${esc(shortCat(UI.qUndo.cat))} <button class="link" data-act="qundo" style="font-weight:600">↶ Desfazer</button></p>` : '';
+  if (!left.length) return top + `<div class="card"><h2>${all.length ? 'Você passou por todos' : 'Tudo classificado ✓'}</h2>
+    <p class="muted">${all.length ? `Ficaram ${all.length} item(ns) que você pulou.` : 'Não há lançamentos pendentes.'}</p>
+    ${all.length ? '<button class="btn primary" data-act="qreset">Ver os pulados de novo</button>' : '<button class="btn" data-act="goto" data-tab="resumo">Ver resumo</button>'}</div>` + undo;
+  const it = left[0], t0 = it.txs[0], last = it.txs[0], first = it.txs[it.txs.length - 1], n = it.txs.length;
+  const nameT = it.generic ? t0.desc : title(it.key);
+  const ex = [...new Set(it.txs.map(t => t.desc))].slice(0, 3);
+  const cats = quickCats(it);
+  const tgt = it.generic ? `data-id="${esc(it.id)}"` : `data-key="${esc(it.key)}"`;
+  return top + `<div class="card q-card">
+    <div class="q-pos muted">${all.length - left.length + 1} de ${all.length}</div>
+    <div class="q-name">${esc(nameT)}</div>
+    <div class="q-amt num ${amtCls(it.total)}">${money(it.total)}</div>
+    <div class="muted">${n > 1 ? `${n} lançamentos iguais · ${fmtDate(first.date)} a ${fmtDate(last.date)}` : fmtDate(t0.date)} · ${esc(accName(t0.accountId))}</div>
+    ${ex.length && (n > 1 || ex[0] !== nameT) ? `<div class="muted q-ex">${ex.map(d => '“' + esc(d) + '”').join(' · ')}</div>` : ''}
+    ${it.generic ? '<div class="muted q-ex">O banco não informa para quem foi: este vale só para este lançamento.</div>' : n > 1 ? '<div class="muted q-ex">A categoria vale para todos e o app lembra nas próximas importações.</div>' : ''}
+    <div class="q-cats">${cats.map((id, i) => `<button class="q-cat${i === 0 && id === it.sug ? ' sug' : ''}" data-act="qpick" data-qk="${esc(it.qk)}" data-cat="${esc(id)}"><span>${i === 0 && id === it.sug ? '✓ sugestão' : '&nbsp;'}</span>${esc(shortCat(id))}</button>`).join('')}</div>
+    <div class="q-more"><select ${it.generic ? `data-act="tcat" data-id="${esc(it.id)}"` : `data-act="gcat" data-key="${esc(it.key)}"`} data-amt="${it.total}">${catOptions(null, it.total, 'Outra categoria…')}</select>
+      ${n === 1 ? `<button class="btn" data-act="split" data-id="${esc(t0.id)}">✂ Dividir</button>` : ''}
+      <button class="btn" data-act="qskip" data-qk="${esc(it.qk)}">Pular</button></div>
+  </div>` + undo;
+}
 function vPend(){
   if (!S.transactions.length) return emptyState();
+  if (UI.quick) return vQuick();
   const pm = {};
   for (const t of S.transactions) if (!t.categoryId){ const k = t.date.slice(0, 7); pm[k] = (pm[k] || 0) + 1; }
   if (UI.pm && !pm[UI.pm]) UI.pm = '';
@@ -2986,7 +3081,7 @@ function vPend(){
       <div><div class="row" style="gap:8px;align-items:center"><b>${n} lançamento(s)</b> sem categoria em
         <select data-act="pmonth"><option value="">todos os meses</option>${Object.keys(pm).sort().reverse().map(x => `<option value="${x}"${x === UI.pm ? ' selected' : ''}>${monthLabel(x)} (${pm[x]})</option>`).join('')}</select></div>
         <div class="muted">Escolha a categoria do grupo e todos os lançamentos dele são classificados${UI.pm ? ', inclusive os iguais de outros meses' : ''}. O app lembra nas próximas importações.</div></div>
-      ${sug ? `<button class="btn primary" data-act="acceptall">Aceitar as ${sug} sugestões</button>` : ''}
+      <span class="row" style="gap:8px"><button class="btn primary" data-act="quickon">⚡ Classificar rápido</button>${sug ? `<button class="btn" data-act="acceptall">Aceitar as ${sug} sugestões</button>` : ''}</span>
     </div>
     ${shown.map(g => {
       const last = g.txs[0], first = g.txs[g.txs.length - 1];
@@ -3430,6 +3525,12 @@ main.addEventListener('click', e => {
   }
   else if (a === 'gopen'){ const g = b.dataset.g; UI.openG.has(g) ? UI.openG.delete(g) : UI.openG.add(g); render(); }
   else if (a === 'accept') assignGroup(key, b.dataset.cat);
+  else if (a === 'quickon'){ UI.quick = true; UI.qSkip ||= new Set(); UI.qUndo = null; render(); scrollTo(0, 0); }
+  else if (a === 'quickoff'){ UI.quick = false; render(); }
+  else if (a === 'qpick'){ UI.qSkip ||= new Set(); quickAssign(b.dataset.qk, b.dataset.cat); scrollTo(0, 0); }
+  else if (a === 'qskip'){ UI.qSkip.add(b.dataset.qk); render(); }
+  else if (a === 'qreset'){ UI.qSkip.clear(); render(); }
+  else if (a === 'qundo') quickUndo();
   else if (a === 'txaccept'){ setTxCat(id, b.dataset.cat, true); render(); }
   else if (a === 'acceptall') acceptAllSuggestions();
   else if (a === 'schdel'){ S.scheduled = S.scheduled.filter(s => s.id !== id); save(); render(); }
