@@ -1934,15 +1934,17 @@ function openNew(){
   const dlg = $('#dlg'), tdy = todayStr();
   dlg.innerHTML = `<form id="fnew">
     <h2>Novo lançamento</h2>
-    <div class="seg"><label><input type="radio" name="tipo" value="despesa" checked>Despesa</label><label><input type="radio" name="tipo" value="receita">Receita</label></div>
+    <div class="seg"><label><input type="radio" name="tipo" value="despesa" checked>Despesa</label><label><input type="radio" name="tipo" value="receita">Receita</label><label><input type="radio" name="tipo" value="transf">Transferência</label></div>
     <div class="attbar"><button type="button" class="btn small" data-x="att">📎 Comprovante</button><button type="button" class="btn small" data-x="mic">🎤 Falar</button><span id="attmsg" class="muted"></span></div>
     <div id="attlist" class="attlist"></div>
     <input type="file" id="attfile" accept="image/*,application/pdf" hidden>
     <label>Descrição<input type="text" name="desc" required placeholder="Ex.: Conta de luz, Parcela do trator…"></label>
     <div class="two"><label>Valor (R$)<input type="text" name="valor" inputmode="decimal" required placeholder="0,00"></label>
       <label>Data (ou vencimento)<input type="date" name="data" value="${tdy}" required></label></div>
-    <div class="two"><label>Conta<select name="conta">${accOptions(UI.lastAcc)}</select></label>
+    <div class="two" id="ccwrap"><label>Conta<select name="conta">${accOptions(UI.lastAcc)}</select></label>
       <label id="catwrap">Categoria<select name="cat" required>${catOptions(null, -1)}</select></label></div>
+    <div class="two" id="trwrap" hidden><label>De (conta)<select name="de">${accOptions(UI.lastAcc)}</select></label>
+      <label>Para (conta)<select name="para"><option value="">— escolher conta —</option>${accOptions(null)}</select></label></div>
     <div id="splitbox" class="split-rows" hidden></div>
     <button type="button" class="link" data-x="split" style="justify-self:start;font-weight:600">✂ Ratear em mais de uma categoria</button>
     <div class="seg"><label><input type="radio" name="sit" value="pago" checked>Já paguei / recebi</label><label><input type="radio" name="sit" value="prev">Previsto (ainda vai acontecer)</label></div>
@@ -2051,18 +2053,39 @@ function openNew(){
     if (rep === 'parc') s = `${n} parcelas de ${money(v)} (total ${money(v * n)}), uma por mês a partir da data. Informe o valor de cada parcela.`;
     if (rep === 'mes') s = `${money(v)} todo mês, por ${n} meses, a partir da data.`;
     if (rep !== '1' && f.sit.value === 'pago') s += ' A primeira fica como paga; as outras, como previstas.';
+    if (f.tipo.value === 'transf'){
+      const an = (id, alt) => (S.accounts[id] || {}).name || alt;
+      s = `Cria uma saída em ${an(f.de.value, 'a conta de origem')} e uma entrada em ${an(f.para.value, 'a conta de destino')}, sem contar como gasto nem receita. Quando os extratos chegarem, o app concilia cada lado.` + (rep === '1' ? '' : rep === 'parc' ? ` ${n} vezes, uma por mês.` : ` Todo mês, por ${n} meses.`) + (rep !== '1' && f.sit.value === 'pago' ? ' A primeira fica como feita; as outras, como previstas.' : '');
+    }
     f.querySelector('#fnote').textContent = s;
   };
   f.addEventListener('input', note);
   f.data.addEventListener('change', () => { if (f.data.value > todayStr()) f.sit.value = 'prev'; note(); });
   f.querySelectorAll('[name=tipo]').forEach(r => r.addEventListener('change', () => { f.cat.innerHTML = catOptions(null, f.tipo.value === 'receita' ? 1 : -1); }));
   f.cat.addEventListener('change', () => { if (f.cat.value === '__new'){ const id = newCategory(f.tipo.value === 'receita' ? 1 : -1); f.cat.innerHTML = catOptions(id, f.tipo.value === 'receita' ? 1 : -1); } });
-  f.conta.addEventListener('change', () => {
-    if (f.conta.value !== '__new') return;
+  const newAccIn = (el, fallback, blank) => {
+    if (el.value !== '__new') return;
     const name = (prompt('Nome da nova conta (ex.: Dinheiro, Nubank):') || '').trim();
-    if (name){ const id = 'man:' + plain(name); S.accounts[id] ||= { id, name, type: 'conta', src: 'manual' }; save(); f.conta.innerHTML = accOptions(id); }
-    else f.conta.innerHTML = accOptions(UI.lastAcc);
-  });
+    const pre = blank ? '<option value="">— escolher conta —</option>' : '';
+    if (name){ const id = 'man:' + plain(name); S.accounts[id] ||= { id, name, type: 'conta', src: 'manual' }; save(); el.innerHTML = pre + accOptions(id); }
+    else el.innerHTML = pre + accOptions(fallback);
+  };
+  f.conta.addEventListener('change', () => newAccIn(f.conta, UI.lastAcc));
+  f.de.addEventListener('change', () => { newAccIn(f.de, UI.lastAcc); note(); });
+  f.para.addEventListener('change', () => { newAccIn(f.para, null, true); note(); });
+  // transferência entre minhas contas: De → Para no lugar de Conta e Categoria
+  const setMode = () => {
+    const tr = f.tipo.value === 'transf';
+    if (tr && sp.on) sbtn.onclick();
+    f.querySelector('#ccwrap').hidden = tr; f.querySelector('#trwrap').hidden = !tr;
+    sbtn.hidden = tr; f.querySelector('.attbar').hidden = tr; f.querySelector('#attlist').hidden = tr;
+    f.cat.required = !tr && !sp.on;
+    if (tr){
+      if (f.conta.value && f.conta.value !== '__new' && !f.de.value) f.de.value = f.conta.value;
+      if (!f.desc.value.trim()) f.desc.value = 'Transferência';
+    } else if (f.desc.value === 'Transferência') f.desc.value = '';
+    note();
+  };
   f.querySelector('[data-x=cancel]').onclick = () => dlg.close();
   // ---- rateio dentro do novo lançamento ----
   const box = f.querySelector('#splitbox'), sbtn = f.querySelector('[data-x=split]');
@@ -2090,11 +2113,19 @@ function openNew(){
   box.addEventListener('change', e => { const el = e.target; if (el.tagName !== 'SELECT') return; e.stopPropagation(); let v = el.value; if (v === '__new') v = newCategory(sgn()) || ''; sp.rows[+el.dataset.si].c = v; drawSplit(); });
   box.addEventListener('click', e => { const b = e.target.closest('[data-sx]'); if (!b) return; if (b.dataset.sx === 'add') sp.rows.push({ c: '', v: 0 }); else sp.rows.splice(+b.dataset.si, 1); rebalance(); drawSplit(); });
   f.valor.addEventListener('input', () => { if (sp.on){ rebalance(); spStatus(); } });
-  f.querySelectorAll('[name=tipo]').forEach(x => x.addEventListener('change', () => { if (sp.on){ sp.rows.forEach(r => r.c = ''); drawSplit(); } }));
+  f.querySelectorAll('[name=tipo]').forEach(x => x.addEventListener('change', () => { if (sp.on){ sp.rows.forEach(r => r.c = ''); drawSplit(); } setMode(); }));
   f.onsubmit = e => {
     e.preventDefault();
     const v = Math.abs(num(f.valor.value));
     if (!v){ f.valor.focus(); return toast('Informe um valor.'); }
+    if (f.tipo.value === 'transf'){
+      if (!S.accounts[f.de.value]) return toast('Escolha a conta de onde o dinheiro sai.');
+      if (!S.accounts[f.para.value]) return toast('Escolha a conta para onde o dinheiro vai.');
+      if (f.de.value === f.para.value) return toast('As contas de origem e destino precisam ser diferentes.');
+      saveTransfer({ desc: f.desc.value.trim() || 'Transferência', value: v, date: f.data.value, from: f.de.value, to: f.para.value,
+        paid: f.sit.value === 'pago', rep: f.rep.value, n: Math.max(2, Math.min(360, +f.n.value || 2)) });
+      return dlg.close();
+    }
     let splits = null;
     if (sp.on){
       if (!spOk()) return toast('Confira o rateio: ' + (box.querySelector('.split-st') || {}).textContent);
@@ -2109,6 +2140,33 @@ function openNew(){
     dlg.close();
   };
   note(); dlg.showModal(); f.desc.focus();
+}
+// transferência lançada à mão: saída na conta de origem e entrada na de destino, na categoria que não conta no resumo
+// (previstas usam kind 'manual': a importação do Minhas Finanças apaga as de kind 'transf')
+function saveTransfer(o){
+  let tc = S.categories.find(c => c.id === 'transf');
+  if (!tc){ tc = { id: 'transf', name: 'Transferência entre minhas contas', kind: 'neutro' }; S.categories.push(tc); }
+  if (tc.kind !== 'neutro') tc.kind = 'neutro';
+  const fromN = S.accounts[o.from].name, toN = S.accounts[o.to].name;
+  const n = o.rep === '1' ? 1 : o.n, stamp = Date.now().toString(36);
+  let nt = 0, ns = 0;
+  for (let i = 0; i < n; i++){
+    const date = addMonths(o.date, i), desc = o.rep === 'parc' ? `${o.desc} ${i + 1}/${n}` : o.desc;
+    for (const [leg, accountId, amount, memo, arrow] of [['o', o.from, -o.value, 'para ' + toN, ' → ' + toN], ['d', o.to, o.value, 'de ' + fromN, ' ← ' + fromN]]){
+      if (o.paid && i === 0){
+        const { key, generic } = txKey(desc, '', amount);
+        S.transactions.push({ id: 'man|' + stamp + '|' + i + '|' + leg, accountId, date, amount, desc, memo, key, generic, categoryId: 'transf', status: 'manual', src: 'manual', pair: 'man|' + stamp + '|' + i + '|' + (leg === 'o' ? 'd' : 'o') });
+        nt++;
+      } else {
+        S.scheduled.push({ id: 'sm|' + stamp + '|' + i + '|' + leg, accountId, due: date, amount, desc: desc + arrow, categoryId: 'transf', kind: 'manual' });
+        ns++;
+      }
+    }
+  }
+  UI.lastAcc = o.from;
+  S.transactions.sort((a, b) => b.date.localeCompare(a.date));
+  save(); render();
+  toast((nt ? `Transferência salva: ${money(o.value)} de ${fromN} para ${toN}.` : '') + (ns ? ` ${ns / 2} transferência(s) prevista(s); aparecem em "Compromissos previstos".` : ''));
 }
 function saveManual(o){
   // anexos: guarda no aparelho e põe na fila de envio para a nuvem
