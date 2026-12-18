@@ -265,6 +265,9 @@ mark{background:color-mix(in srgb,var(--accent) 25%,transparent);color:inherit;b
 @media (max-width:640px){#catpick{margin:auto auto 0;width:100vw;max-width:100vw;border-radius:18px 18px 0 0;max-height:88vh;overflow:hidden}}
 dialog::backdrop{background:rgba(10,15,25,.45);backdrop-filter:blur(2px)}
 dialog form{padding:20px 22px;display:grid;gap:13px}
+.impres{margin:0;padding-left:18px;display:grid;gap:6px;font-size:14px}
+.impres .ok{color:var(--pos)}
+.impres .bad{color:var(--neg)}
 dialog h2{margin:0;font-size:18px}
 dialog label{display:grid;gap:5px;font-size:12.5px;color:var(--text-2);font-weight:500}
 dialog label input,dialog label select{font-size:14px;color:var(--text);width:100%}
@@ -1492,6 +1495,7 @@ function importOFX(stmts, fname, R){
       }
     }
     const acc = S.accounts[accId];
+    (R.accs ||= new Set()).add(accId);
     if (st.balance != null && (!acc.balanceDate || (st.balanceDate || '') >= acc.balanceDate)){ acc.balance = st.balance; acc.balanceDate = st.balanceDate; }
     // histórico (Minhas Finanças) e o que você lançou à mão: se o extrato trouxer o mesmo, concilia em vez de duplicar
     const mfPool = S.transactions.filter(t => t.accountId === accId && (t.src === 'mf' || t.src === 'manual') && !t.ofxId);
@@ -1756,7 +1760,19 @@ async function importFiles(files){
   UI.month = null;
   if (!R.mf && pend > 0) UI.tab = 'pend';
   render();
-  toast(parts.join(' '));
+  // resultado numa janela que só fecha no OK (o aviso rápido sumia antes de dar para ler), com o saldo de cada conta
+  const rows = [...(R.accs || [])].map(id => S.accounts[id]).filter(a => a && a.balance != null && a.opening != null).map(a => {
+    const app = round2(a.opening + sumUpTo(a.id, a.balanceDate)), diff = round2(a.balance - app), ok = Math.abs(diff) < 0.01;
+    return `<li class="${ok ? 'ok' : 'bad'}"><b>${esc(a.name)}</b> em ${fmtDate(a.balanceDate)}: banco ${money(a.balance)} · app ${money(app)} — ${ok ? '✓ confere' : '⚠ diferença de ' + money(diff)}</li>`;
+  });
+  const dlg = $('#dlg');
+  dlg.innerHTML = `<form method="dialog"><h2>Importação concluída</h2>
+    <ul class="impres">${parts.map(x => `<li class="${/^⚠|Não consegui/.test(x) ? 'bad' : /^✓/.test(x) ? 'ok' : ''}">${esc(x)}</li>`).join('')}</ul>
+    ${rows.length ? `<h3 style="margin:4px 0 0;font-size:13px">Saldo das contas</h3><ul class="impres">${rows.join('')}</ul>
+    ${rows.some(r => r.includes('class="bad"')) ? '<p class="muted" style="margin:0">Diferença costuma ser um período sem extrato importado ou um ponto de partida antigo. Veja em Conciliação.</p>' : ''}` : ''}
+    <div class="row" style="justify-content:flex-end"><button class="btn primary">OK</button></div></form>`;
+  if (dlg.open) dlg.close();
+  dlg.showModal();
 }
 
 // ---------- ações de classificação ----------
