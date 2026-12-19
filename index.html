@@ -571,7 +571,7 @@ mark{background:rgba(56,225,255,.3);color:#fff}
 .paper .pg-g td{font-weight:600;background:#f5f7fa}.paper .pg-s td:first-child{padding-left:20px;color:#475467}
 .paper .pg-t td{font-weight:700;border-top:2px solid #0e2a47;border-bottom:none}
 .paper .pbreak{margin-top:34px;padding-top:24px;border-top:1px dashed #c3cad5}
-.rep-ctl{gap:10px;flex-wrap:wrap;margin:0 0 6px}.rep-tip{margin:4px 0 10px;font-size:12px}
+.rep-ctl{gap:10px;flex-wrap:wrap;margin:0 0 6px}.rep-type{font-weight:600;min-width:230px}.paper .pk4{grid-template-columns:repeat(4,1fr)}@media(max-width:700px){.paper .pk4{grid-template-columns:1fr 1fr}}.rep-tip{margin:4px 0 10px;font-size:12px}
 @media(max-width:600px){.paper .hm{display:none}}@media(max-width:700px){.paper{padding:20px 14px;font-size:12px;overflow-x:auto}.paper .pk{grid-template-columns:1fr}.paper .pt{font-size:11.5px}}
 @page{size:A4;margin:12mm}
 @media print{
@@ -3385,13 +3385,116 @@ function repCC(per, m){
     ${T.pend ? `<p class="pm">${money(Math.abs(T.pend))} do período ainda está sem categoria e entra em ${esc(AREAS.pessoal)} até ser classificado.</p>` : ''}
     <p class="pm pf">Cada lançamento vai para o centro de custo da sua categoria. Transferências, fatura e aplicações não entram.</p>${pages}</div>`;
 }
+// --- orçamento: planejado × realizado no ano ---
+function repBudget(yr){
+  const P = S.prefs.plan && String(S.prefs.plan.year) === yr ? S.prefs.plan : null;
+  const lims = {};  // grupo → { mode, v }
+  if (P){ for (const [g, x] of Object.entries(P.exp)) if (x.v > 0 && x.mode !== 'off') lims[g] = { mode: x.mode, v: x.v }; }
+  else { for (const [g, v] of Object.entries(S.prefs.budgets || {})) if (v > 0) lims[g] = { mode: 'mes', v };
+    if (String(S.prefs.budgetsYear) === yr) for (const [g, v] of Object.entries(S.prefs.budgetsY || {})) if (v > 0) lims[g] = { mode: 'ano', v }; }
+  if (!Object.keys(lims).length) return `<div class="paper">${repHead('Orçamento ' + yr, 'planejado × realizado')}<p>Ainda não há orçamento para ${yr}. Monte em Resumo → Orçamento → 📅 Orçamento.</p></div>`;
+  const cm = curMonth(), last = yr < cm.slice(0, 4) ? yr + '-12' : yr === cm.slice(0, 4) ? cm : null;
+  const ms = []; if (last) for (let i = 1; i <= +last.slice(5, 7); i++) ms.push(`${yr}-${pad(i)}`);
+  const n = ms.length, frac = n ? (yr === cm.slice(0, 4) ? (n - 1 + +todayStr().slice(8, 10) / new Date(+yr, n, 0).getDate()) / 12 : 1) : 0;
+  const M = ms.map(mm => repAgg(d => d.startsWith(mm), null)), Y = repAgg(d => d.startsWith(yr) && d.slice(0, 7) <= (last || ''), null);
+  let tL = 0, tE = 0, tR = 0;
+  const rows = Object.entries(lims).map(([g, x]) => {
+    const limY = x.mode === 'mes' ? x.v * 12 : x.v, esp = limY * frac, real = Y.despG[g] || 0; tL += limY; tE += esp; tR += real;
+    return { g, x, limY, esp, real };
+  }).sort((a, b) => b.real / (b.esp || 1) - a.real / (a.esp || 1));
+  const sumT = `<table class="pt"><tr><th>Grupo</th><th class="r">Limite</th><th class="r">No ano</th><th class="r">Esperado até agora</th><th class="r">Gasto</th><th class="r">Situação</th></tr>`
+    + rows.map(r => { const d = r.real - r.esp; return `<tr><td>${esc(r.g)}</td><td class="r pm">${r.x.mode === 'mes' ? money(r.x.v) + '/mês' : 'no ano'}</td><td class="r">${money(r.limY)}</td><td class="r pm">${money(r.esp)}</td><td class="r">${money(r.real)}</td>
+      <td class="r ${r.real > r.limY ? 'pneg' : d > 1 ? 'pneg' : 'ppos'}">${r.real > r.limY ? 'passou do ano' : d > 1 ? 'acima ' + money(d) : 'abaixo ' + money(-d)}</td></tr>`; }).join('')
+    + `<tr class="pg-t"><td>Total</td><td></td><td class="r">${money(tL)}</td><td class="r">${money(tE)}</td><td class="r">${money(tR)}</td><td class="r ${tR > tE ? 'pneg' : 'ppos'}">${tR > tE ? 'acima ' + money(tR - tE) : 'abaixo ' + money(tE - tR)}</td></tr></table>`;
+  const mensais = Object.entries(lims).filter(([, x]) => x.mode === 'mes'), limM = mensais.reduce((a, [, x]) => a + x.v, 0);
+  const byM = n ? `<h2>Mês a mês (limites por mês)</h2><table class="pt"><tr><th>Mês</th><th class="r">Limite</th><th class="r">Gasto</th><th class="r">Diferença</th><th>Grupos que passaram</th></tr>`
+    + ms.map((mm, i) => { const sp = mensais.reduce((a, [g]) => a + (M[i].despG[g] || 0), 0), over = mensais.filter(([g, x]) => (M[i].despG[g] || 0) > x.v + 0.005).map(([g]) => splitPath(g).slice(-1)[0]);
+      return `<tr><td>${monthLabel(mm)}</td><td class="r">${money(limM)}</td><td class="r">${money(sp)}</td><td class="r ${sp > limM ? 'pneg' : 'ppos'}">${money(limM - sp)}</td><td class="pm">${esc(over.join(', ')) || '—'}</td></tr>`; }).join('') + '</table>' : '';
+  const incH = P && P.inc ? `<h2>Receita</h2><table class="pt"><tr><th></th><th class="r">Esperada</th><th class="r">Realizada</th><th class="r">Diferença</th></tr><tr><td>Até ${last ? monthLabel(last) : '—'}</td><td class="r">${money(P.inc * n)}</td><td class="r">${money(Y.rec)}</td><td class="r ${Y.rec < P.inc * n ? 'pneg' : 'ppos'}">${money(Y.rec - P.inc * n)}</td></tr></table>` : '';
+  return `<div class="paper">${repHead('Orçamento ' + yr + ': planejado × realizado', n ? `de janeiro até ${monthLong(last)} · ${Math.round(frac * 100)}% do ano` : 'o ano ainda não começou')}
+    <div class="pk"><div><span>Limite do ano</span><b>${money(tL)}</b></div><div><span>Esperado até agora</span><b>${money(tE)}</b></div><div><span>Gasto até agora</span><b class="${tR > tE ? 'pneg' : 'ppos'}">${money(tR)}</b></div></div>
+    <h2>Por grupo</h2>${sumT}${byM}${incH}
+    <p class="pm pf">"Esperado até agora" é a parte do limite anual proporcional ao tempo que já passou. Limites no ano (rebanho, lavoura…) costumam se concentrar em poucos meses, então podem ficar acima do esperado sem problema.</p></div>`;
+}
+// --- fechamento do ano ---
+const IR_REC = /sal[áa]rio|pr[óo]-labore|rendiment|aluguel|arrendamento|servi[çc]os prestados|dividend/i;
+const IR_DESP = /sa[úu]de|consulta|m[ée]dic|dentist|hospital|plano de sa|escola|educa|faculdade|financiamento imob|cons[óo]rcio|previd|pens[ãa]o/i;
+function repYear(yr, area){
+  const inY = d => d.startsWith(yr), py = String(+yr - 1);
+  const A = repAgg(inY, area), P = repAgg(d => d.startsWith(py), area);
+  const cm = curMonth(), ms = []; for (let i = 1; i <= 12; i++){ const mm = `${yr}-${pad(i)}`; if (mm <= cm) ms.push(mm); }
+  let acc = 0;
+  const byM = `<table class="pt"><tr><th>Mês</th><th class="r">Entrou</th><th class="r">Saiu</th><th class="r">Sobrou</th><th class="r">Acumulado</th></tr>`
+    + ms.map(mm => { const X = repAgg(d => d.startsWith(mm), area), s = X.rec - X.desp; acc += s; return `<tr><td>${monthLabel(mm)}</td><td class="r">${money(X.rec)}</td><td class="r">${money(X.desp)}</td><td class="r ${s < 0 ? 'pneg' : 'ppos'}">${money(s)}</td><td class="r ${acc < 0 ? 'pneg' : ''}">${money(acc)}</td></tr>`; }).join('')
+    + `<tr class="pg-t"><td>Total</td><td class="r">${money(A.rec)}</td><td class="r">${money(A.desp)}</td><td class="r ${A.rec - A.desp < 0 ? 'pneg' : 'ppos'}">${money(A.rec - A.desp)}</td><td></td></tr></table>`;
+  // por categoria (para o IR): soma do ano de cada categoria que costuma interessar
+  const byCat = {};
+  for (const t of allParts()) if (inY(t.date) && t.categoryId && !isNeutral(t) && (!area || areaOf(t.categoryId) === area)) byCat[t.categoryId] = (byCat[t.categoryId] || 0) + t.amount;
+  const irR = Object.entries(byCat).filter(([id, v]) => v > 0 && IR_REC.test(catName(id))), irD = Object.entries(byCat).filter(([id, v]) => v < 0 && IR_DESP.test(catName(id)));
+  const irH = irR.length || irD.length ? `<h2>Para a declaração do imposto de renda</h2><table class="pt"><tr><th>Categoria</th><th class="r">Total no ano</th></tr>`
+    + (irR.length ? `<tr class="pg-g"><td colspan="2">Recebido</td></tr>` + irR.sort((a, b) => b[1] - a[1]).map(([id, v]) => `<tr class="pg-s"><td>${esc(catName(id))}</td><td class="r">${money(v)}</td></tr>`).join('') : '')
+    + (irD.length ? `<tr class="pg-g"><td colspan="2">Pago</td></tr>` + irD.sort((a, b) => a[1] - b[1]).map(([id, v]) => `<tr class="pg-s"><td>${esc(catName(id))}</td><td class="r">${money(-v)}</td></tr>`).join('') : '')
+    + `</table><p class="pm">Valores pelo que está lançado no app. Confira com os informes do banco e com o contador antes de declarar.</p>` : '';
+  let accH = '';
+  if (!area){
+    const end = yr < cm.slice(0, 4) ? yr + '-12-31' : null, live = liveAccs();
+    const rows = live.map(({ a, now }) => [a.name, !end ? now : a.balance != null && a.balanceDate ? round2(a.balance + sumUpTo(a.id, end) - sumUpTo(a.id, a.balanceDate)) : round2((a.opening || 0) + sumUpTo(a.id, end))]);
+    if (rows.length) accH = `<h2>Saldo das contas ${end ? 'em 31/12/' + yr : 'hoje'}</h2><table class="pt">${rows.map(([nm, v]) => `<tr><td>${esc(nm)}</td><td class="r ${v < 0 ? 'pneg' : ''}">${money(v)}</td></tr>`).join('')}<tr class="pg-t"><td>Total</td><td class="r">${money(rows.reduce((s, r) => s + r[1], 0))}</td></tr></table>`;
+  }
+  const k = ms.length || 1;
+  return `<div class="paper">${repHead('Fechamento do ano de ' + yr, (area ? AREAS[area] : 'Todas as áreas') + (ms.length < 12 ? ` · até ${monthLong(ms[ms.length - 1] || yr + '-01')}` : ''))}
+    ${repKpis(A, P.rec || P.desp ? P : null, py)}
+    <p class="pm">Média por mês: entrou ${money(A.rec / k)} · saiu ${money(A.desp / k)} · sobrou ${money((A.rec - A.desp) / k)}</p>
+    <h2>Mês a mês</h2>${byM}
+    <h2>Para onde foi o dinheiro no ano</h2>${repDespTable(A, null, area)}
+    <h2>De onde veio</h2>${repRecTable(A, area)}${irH}${accH}
+    <p class="pm pf">Transferências entre as suas contas, pagamento de fatura e aplicações não entram nos totais.</p></div>`;
+}
+// --- extrato de uma conta ---
+function repAccount(accId, m){
+  const a = S.accounts[accId]; if (!a) return '<div class="paper"><p>Escolha uma conta.</p></div>';
+  const first = m + '-01', last = addDays(addMonths(first, 1), -1), prevEnd = addDays(first, -1);
+  const balAt = d => a.balance != null && a.balanceDate ? round2(a.balance + sumUpTo(accId, d) - sumUpTo(accId, a.balanceDate)) : round2((a.opening || 0) + sumUpTo(accId, d));
+  const list = S.transactions.filter(t => t.accountId === accId && t.date >= first && t.date <= last).sort((x, y) => x.date.localeCompare(y.date) || (x.id < y.id ? -1 : 1));
+  const ini = balAt(prevEnd), ent = list.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0), sai = -list.filter(t => t.amount < 0).reduce((s, t) => s + t.amount, 0);
+  let run = ini;
+  const rows = list.map(t => { run = round2(run + t.amount); return `<tr><td>${fmtDate(t.date)}</td><td>${esc((t.desc || '').slice(0, 52))}</td><td class="pm">${esc(t.splits && t.splits.length > 1 ? 'rateado' : t.categoryId ? shortCat(t.categoryId) : 'a classificar')}</td><td class="r ${t.amount < 0 ? 'pneg' : 'ppos'}">${money(t.amount)}</td><td class="r">${money(run)}</td></tr>`; }).join('');
+  return `<div class="paper">${repHead('Extrato · ' + esc(a.name), monthLong(m))}
+    <div class="pk pk4"><div><span>Saldo anterior</span><b>${money(ini)}</b><div class="pm">em ${fmtDate(prevEnd)}</div></div><div><span>Entradas</span><b class="ppos">${money(ent)}</b></div><div><span>Saídas</span><b class="pneg">${money(sai)}</b></div><div><span>Saldo final</span><b class="${run < 0 ? 'pneg' : ''}">${money(round2(ini + ent - sai))}</b><div class="pm">em ${fmtDate(last < todayStr() ? last : todayStr())}</div></div></div>
+    <h2>Lançamentos (${list.length})</h2>
+    <table class="pt"><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="r">Valor</th><th class="r">Saldo</th></tr><tr><td></td><td class="pm">Saldo anterior</td><td></td><td></td><td class="r">${money(ini)}</td></tr>${rows || '<tr><td colspan="5" class="pm">Nenhum lançamento no mês.</td></tr>'}</table>
+    <p class="pm pf">${a.balance != null && a.balanceDate ? `Saldos calculados a partir do saldo informado pelo banco em ${fmtDate(a.balanceDate)}.` : 'Saldos calculados a partir do saldo inicial da conta e dos lançamentos do app.'} Inclui transferências e pagamentos de fatura.</p></div>`;
+}
+// --- compromissos dos próximos meses ---
+function repCommit(nMeses){
+  const tdy = todayStr(), cm = curMonth(), lastM = addMonths(cm + '-01', nMeses - 1).slice(0, 7);
+  const fut = S.scheduled.filter(s => s.due && s.due >= tdy && s.due.slice(0, 7) <= lastM).sort((a, b) => a.due.localeCompare(b.due));
+  const late = S.scheduled.filter(s => s.due && s.due < tdy && s.due >= addDays(tdy, -60)).sort((a, b) => a.due.localeCompare(b.due));
+  const ms = []; for (let i = 0; i < nMeses; i++) ms.push(addMonths(cm + '-01', i).slice(0, 7));
+  const tot = mm => { const L = fut.filter(s => s.due.startsWith(mm)); return [L.filter(s => s.amount > 0).reduce((a, s) => a + s.amount, 0), -L.filter(s => s.amount < 0).reduce((a, s) => a + s.amount, 0), L]; };
+  const T = ms.map(tot), tIn = T.reduce((a, x) => a + x[0], 0), tOut = T.reduce((a, x) => a + x[1], 0);
+  const sumT = `<table class="pt"><tr><th>Mês</th><th class="r">A receber</th><th class="r">A pagar</th><th class="r">Saldo do mês</th><th class="r">Itens</th></tr>`
+    + ms.map((mm, i) => `<tr><td>${monthLabel(mm)}</td><td class="r ppos">${money(T[i][0])}</td><td class="r pneg">${money(T[i][1])}</td><td class="r ${T[i][0] - T[i][1] < 0 ? 'pneg' : ''}">${money(T[i][0] - T[i][1])}</td><td class="r pm">${T[i][2].length}</td></tr>`).join('')
+    + `<tr class="pg-t"><td>Total</td><td class="r">${money(tIn)}</td><td class="r">${money(tOut)}</td><td class="r">${money(tIn - tOut)}</td><td class="r">${fut.length}</td></tr></table>`;
+  const line = s => `<tr><td>${fmtDate(s.due)}</td><td>${esc((s.desc || '').slice(0, 50))}${s.fx ? ' <span class="pm">(fixa)</span>' : ''}</td><td class="pm">${esc(s.categoryId ? shortCat(s.categoryId) : '')} · ${esc(accName(s.accountId))}</td><td class="r ${s.amount < 0 ? 'pneg' : 'ppos'}">${money(s.amount)}</td></tr>`;
+  const det = ms.map((mm, i) => T[i][2].length ? `<h2>${monthLong(mm)} <span class="pm">· a pagar ${money(T[i][1])} · a receber ${money(T[i][0])}</span></h2><table class="pt">${T[i][2].map(line).join('')}</table>` : '').join('');
+  return `<div class="paper">${repHead('Compromissos dos próximos ' + nMeses + ' meses', `de ${fmtDate(tdy)} até o fim de ${monthLong(lastM)}`)}
+    <div class="pk"><div><span>A receber</span><b class="ppos">${money(tIn)}</b></div><div><span>A pagar</span><b class="pneg">${money(tOut)}</b></div><div><span>Diferença</span><b class="${tIn - tOut < 0 ? 'pneg' : 'ppos'}">${money(tIn - tOut)}</b></div></div>
+    ${late.length ? `<p class="pm"><b>${late.length} vencido(s) nos últimos 60 dias sem confirmação</b> (${money(late.reduce((a, s) => a + s.amount, 0))}), listados no fim.</p>` : ''}
+    <h2>Resumo por mês</h2>${sumT}${det}
+    ${late.length ? `<h2>Vencidos sem confirmação</h2><table class="pt">${late.map(line).join('')}</table>` : ''}
+    <p class="pm pf">Tudo o que está agendado como previsto: fixas mensais, parcelas e lançamentos futuros. Some quando o extrato do banco confirma.</p></div>`;
+}
+const REP_TYPES = [['mes', 'Fechamento do mês'], ['cc', 'Por centro de custo'], ['orc', 'Orçamento: planejado × realizado'], ['ano', 'Fechamento do ano'], ['ext', 'Extrato de uma conta'], ['comp', 'Compromissos dos próximos meses']];
 function printReport(){
   const src = document.querySelector('#main .paper'); if (!src) return;
   let pa = document.getElementById('printarea');
   if (!pa){ pa = document.createElement('div'); pa.id = 'printarea'; pa.style.display = 'none'; document.body.appendChild(pa); }
   pa.innerHTML = ''; pa.appendChild(src.cloneNode(true));
   const t0 = document.title, R = UI.rep || {};
-  document.title = (R.k === 'cc' ? 'Centro de custo ' + (R.per === 'ano' ? R.m.slice(0, 4) : R.m) : 'Fechamento ' + R.m + (R.area ? ' ' + AREAS[R.area] : '')).replace(/[\/:]/g, '-');  // vira o nome do PDF
+  const nm = { mes: 'Fechamento ' + R.m + (R.area ? ' ' + AREAS[R.area] : ''), cc: 'Centro de custo ' + (R.per === 'ano' ? R.m.slice(0, 4) : R.m), orc: 'Orcamento ' + R.m.slice(0, 4),
+    ano: 'Fechamento do ano ' + R.m.slice(0, 4) + (R.area ? ' ' + AREAS[R.area] : ''), ext: 'Extrato ' + accName(R.acc) + ' ' + R.m, comp: 'Compromissos ' + curMonth() + ' (' + R.n + ' meses)' }[R.k] || 'Relatorio';
+  document.title = nm.replace(/[\/:]/g, '-');  // vira o nome do PDF
   document.body.classList.add('print-mode');
   // no iPhone a impressão não bloqueia a página: a cópia fica guardada (escondida fora da impressão) e só o título volta
   const done = () => { document.title = t0; };
@@ -3400,20 +3503,31 @@ function printReport(){
 }
 function vReport(){
   const R = UI.rep ||= { k: 'mes', m: null, per: 'mes', area: '' };
-  const ms = months(); if (!R.m || !ms.includes(R.m)) R.m = (UI.month && ms.includes(UI.month)) ? UI.month : ms.find(x => x <= curMonth()) || ms[0];
+  const ms = months(); if (!R.m || (!ms.includes(R.m) && R.k !== 'orc')) R.m = (UI.month && ms.includes(UI.month)) ? UI.month : ms.find(x => x <= curMonth()) || ms[0];
   const yrs = [...new Set(ms.map(x => x.slice(0, 4)))];
+  const yrsX = R.k === 'orc' ? [...new Set([...yrs, String(planYear())])].sort().reverse() : yrs;
+  const accs = Object.values(S.accounts).filter(a => S.transactions.some(t => t.accountId === a.id)).sort((x, y) => x.name.localeCompare(y.name, 'pt'));
+  if (R.k === 'ext' && (!R.acc || !accs.some(a => a.id === R.acc))) R.acc = (accs[0] || {}).id;
+  const accMs = R.k === 'ext' ? [...new Set(S.transactions.filter(t => t.accountId === R.acc).map(t => t.date.slice(0, 7)).concat(curMonth()))].sort().reverse() : [];
+  if (R.k === 'ext' && !accMs.includes(R.m)) R.m = accMs.find(x => x <= R.m) || accMs[0];
+  if (R.k === 'orc' && !R.yOk){ R.m = String(planYear()) + '-01'; R.yOk = true; }
+  R.n ||= 3;
   const ctl = `<div class="drill-head no-print">${UI.drill === 'rel' ? '<button class="btn" data-act="drillback">‹ Voltar</button>' : ''}
       <div class="drill-t"><h2>Relatórios</h2><div class="muted">escolha, confira a prévia e toque em Imprimir / Salvar PDF</div></div>
       <button class="btn primary" data-act="repprint">🖨 Imprimir / Salvar PDF</button></div>
     <div class="row rep-ctl no-print">
-      <div class="segb">${[['mes', 'Fechamento do mês'], ['cc', 'Por centro de custo']].map(([k, l]) => `<button data-act="repk" data-k="${k}" class="${R.k === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <select data-act="reptype" class="rep-type">${REP_TYPES.map(([k, l]) => `<option value="${k}"${R.k === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
       ${R.k === 'cc' ? `<div class="segb">${[['mes', 'Mês'], ['ano', 'Ano']].map(([k, l]) => `<button data-act="repper" data-k="${k}" class="${R.per === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
-      ${R.k === 'cc' && R.per === 'ano' ? `<select data-act="repy">${yrs.map(y => `<option value="${y}"${y === R.m.slice(0, 4) ? ' selected' : ''}>${y}</option>`).join('')}</select>`
-        : `<select data-act="repm">${ms.map(x => `<option value="${x}"${x === R.m ? ' selected' : ''}>${monthLong(x)}</option>`).join('')}</select>`}
-      ${R.k === 'mes' && hasAreas() ? `<select data-act="repa"><option value="">Todas as áreas</option>${Object.entries(AREAS).map(([k, l]) => `<option value="${k}"${R.area === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>` : ''}
+      ${R.k === 'ext' ? `<select data-act="repacc">${accs.map(a => `<option value="${esc(a.id)}"${a.id === R.acc ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : ''}
+      ${R.k === 'comp' ? `<select data-act="repn">${[3, 6, 12].map(n => `<option value="${n}"${+R.n === n ? ' selected' : ''}>próximos ${n} meses</option>`).join('')}</select>`
+        : (R.k === 'cc' && R.per === 'ano') || R.k === 'orc' || R.k === 'ano' ? `<select data-act="repy">${yrsX.map(y => `<option value="${y}"${y === R.m.slice(0, 4) ? ' selected' : ''}>${y}</option>`).join('')}</select>`
+        : `<select data-act="repm">${(R.k === 'ext' ? accMs : ms).map(x => `<option value="${x}"${x === R.m ? ' selected' : ''}>${monthLong(x)}</option>`).join('')}</select>`}
+      ${(R.k === 'mes' || R.k === 'ano') && hasAreas() ? `<select data-act="repa"><option value="">Todas as áreas</option>${Object.entries(AREAS).map(([k, l]) => `<option value="${k}"${R.area === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>` : ''}
     </div>
     <p class="muted no-print rep-tip">No iPhone: toque em Imprimir, depois em Compartilhar (ou abra os dedos sobre a prévia) e escolha Salvar em Arquivos. No computador: escolha "Salvar como PDF" no destino.</p>`;
-  return ctl + `<div class="paper-wrap">${R.k === 'mes' ? repMonth(R.m, R.area || null) : repCC(R.per, R.m)}</div>`;
+  const body = R.k === 'mes' ? repMonth(R.m, R.area || null) : R.k === 'cc' ? repCC(R.per, R.m) : R.k === 'orc' ? repBudget(R.m.slice(0, 4))
+    : R.k === 'ano' ? repYear(R.m.slice(0, 4), R.area || null) : R.k === 'ext' ? repAccount(R.acc, R.m) : repCommit(+R.n);
+  return ctl + `<div class="paper-wrap">${body}</div>`;
 }
 function vScheduled(){
   const tdy = todayStr(), lim = addDays(tdy, 45), old = addDays(tdy, -45);
@@ -4166,7 +4280,10 @@ main.addEventListener('change', e => {
     save(); const y0 = scrollY; render(); scrollTo(0, y0);
   }
   else if (a === 'repm'){ UI.rep.m = v; render(); }
-  else if (a === 'repy'){ const ms = months().filter(x => x.startsWith(v)).sort(); UI.rep.m = ms.filter(x => x <= curMonth()).pop() || ms[0]; render(); }
+  else if (a === 'reptype'){ UI.rep.k = v; if (v !== 'orc') UI.rep.yOk = false; if (v === 'orc' || v === 'ano' || v === 'comp' || v === 'ext') {} render(); }
+  else if (a === 'repacc'){ UI.rep.acc = v; render(); }
+  else if (a === 'repn'){ UI.rep.n = +v; render(); }
+  else if (a === 'repy'){ const ms = months().filter(x => x.startsWith(v)).sort(); UI.rep.m = ms.filter(x => x <= curMonth()).pop() || ms[0] || v + '-01'; render(); }
   else if (a === 'repa'){ UI.rep.area = v; render(); }
   else if (a === 'pmonth'){ UI.pm = v; render(); scrollTo(0, 0); }
   else if (a === 'gcat' && v) assignGroup(el.dataset.key, v);
