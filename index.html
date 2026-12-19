@@ -571,7 +571,7 @@ mark{background:rgba(56,225,255,.3);color:#fff}
 .paper .pg-g td{font-weight:600;background:#f5f7fa}.paper .pg-s td:first-child{padding-left:20px;color:#475467}
 .paper .pg-t td{font-weight:700;border-top:2px solid #0e2a47;border-bottom:none}
 .paper .pbreak{margin-top:34px;padding-top:24px;border-top:1px dashed #c3cad5}
-.rep-ctl{gap:10px;flex-wrap:wrap;margin:0 0 6px}.rep-type{font-weight:600;min-width:230px}.paper .pk4{grid-template-columns:repeat(4,1fr)}@media(max-width:700px){.paper .pk4{grid-template-columns:1fr 1fr}}.rep-tip{margin:4px 0 10px;font-size:12px}
+.dup-l{padding:3px 0}.dup-l+.dup-l{border-top:1px dashed var(--border);margin-top:4px;padding-top:6px}.rep-ctl{gap:10px;flex-wrap:wrap;margin:0 0 6px}.rep-type{font-weight:600;min-width:230px}.paper .pk4{grid-template-columns:repeat(4,1fr)}@media(max-width:700px){.paper .pk4{grid-template-columns:1fr 1fr}}.rep-tip{margin:4px 0 10px;font-size:12px}
 @media(max-width:600px){.paper .hm{display:none}}@media(max-width:700px){.paper{padding:20px 14px;font-size:12px;overflow-x:auto}.paper .pk{grid-template-columns:1fr}.paper .pt{font-size:11.5px}}
 @page{size:A4;margin:12mm}
 @media print{
@@ -2731,6 +2731,12 @@ function openEdit(id){
       if (!f.ptrest.value){ f.ptrest.focus(); return toast('Escolha a data para o restante.'); }
       if (!S.accounts[f.ptacc.value]) return toast('Escolha a conta.');
     }
+    let ptBank = null;
+    if (ptOn){
+      const pv = round2(sgn() * Math.abs(num(f.ptv.value)));
+      ptBank = S.transactions.filter(x => isBankTx(x) && Math.abs(x.amount - pv) < 0.005 && dayDiff(x.date, f.ptd.value) <= 3 && !x.partOf).sort((x, y) => dayDiff(x.date, f.ptd.value) - dayDiff(y.date, f.ptd.value))[0] || null;
+      if (ptBank && !confirm(`Este valor já está no extrato:\n${fmtDate(ptBank.date)} · ${ptBank.desc} · ${accName(ptBank.accountId)} · ${money(ptBank.amount)}\n\nÉ esse o dinheiro ${sgn() > 0 ? 'recebido' : 'pago'}?\nOK = usar esse lançamento do extrato (não cria outro, para não contar duas vezes).\nCancelar = é outro: criar um lançamento novo.`)) ptBank = null;
+    }
     { const na = bank ? t.amount : round2(sgn() * Math.abs(num(f.valor.value)));
       if (!(t.splits && !unsplit) && cat && na && kindOff(cat, na) && (cat !== t.categoryId || na !== t.amount) && !confirm(mismatchMsg(cat, na))) return; }
     if (!bank){
@@ -2763,9 +2769,13 @@ function openEdit(id){
       const stamp = Date.now().toString(36), desc2 = t.desc + ' (parcial)', { key, generic } = txKey(desc2, '', pv);
       const sp = t.splits && t.splits.length > 1 ? t.splits.map(p => ({ ...p, amount: round2(p.amount * k) })) : null;
       if (sp) sp[0].amount = round2(sp[0].amount + pv - sp.reduce((a, p) => a + p.amount, 0));
-      S.transactions.push({ id: 'man|' + stamp + '|p', accountId: f.ptacc.value, date: f.ptd.value, amount: pv, desc: desc2, memo: `parte de "${t.desc}" (${money(tot)})`, key, generic, categoryId: t.categoryId || null, status: 'manual', src: 'manual', ...(sp ? { splits: sp } : {}) });
+      if (ptBank){
+        // o dinheiro já veio no extrato: só dá categoria e explicação a ele
+        Object.assign(ptBank, { categoryId: t.categoryId || ptBank.categoryId || null, status: 'manual', partOf: t.id, memo: [ptBank.memo, `parte de "${t.desc}" (${money(tot)})`].filter(Boolean).join(' · ') });
+        if (sp) ptBank.splits = sp; else delete ptBank.splits;
+      } else S.transactions.push({ id: 'man|' + stamp + '|p', accountId: f.ptacc.value, date: f.ptd.value, amount: pv, desc: desc2, memo: `parte de "${t.desc}" (${money(tot)})`, key, generic, categoryId: t.categoryId || null, status: 'manual', src: 'manual', ...(sp ? { splits: sp } : {}) });
       if (t.splits && t.splits.length > 1){ t.splits.forEach((p, i) => p.amount = round2(p.amount - sp[i].amount)); }
-      (t.partial ||= []).push({ date: f.ptd.value, amount: pv, accountId: f.ptacc.value });
+      (t.partial ||= []).push(ptBank ? { date: ptBank.date, amount: pv, accountId: ptBank.accountId, tx: ptBank.id } : { date: f.ptd.value, amount: pv, accountId: f.ptacc.value });
       t.amount = rest; t.due = f.ptrest.value;
       S.transactions.sort((a, b) => b.date.localeCompare(a.date));
       ptMsg = `${pv > 0 ? 'Recebido' : 'Pago'} ${money(Math.abs(pv))} em ${fmtDate(f.ptd.value)}. Restante de ${money(Math.abs(rest))} previsto para ${fmtDate(t.due)}.`;
@@ -2805,7 +2815,54 @@ function concData(){
   const unseen = S.transactions.filter(t => t.src === 'manual' && !t.ofxId && !t.keep && lastBy[t.accountId] && t.date <= addDays(lastBy[t.accountId], -2));
   return { accs, late, unseen };
 }
-function concCount(){ const d = concData(); return d.late.length + d.unseen.length + d.accs.filter(x => x.diff && Math.abs(x.diff) >= 0.01).length; }
+function concCount(){ const d = concData(); return d.late.length + d.unseen.length + d.accs.filter(x => x.diff && Math.abs(x.diff) >= 0.01).length + dupPairs().length; }
+// ---------- lançamentos repetidos (o mesmo dinheiro registrado duas vezes) ----------
+// Pega: lançado por você (à mão, "recebi uma parte"…) + o mesmo valor no extrato, até 3 dias, em qualquer conta;
+// dois do extrato da mesma conta no mesmo dia com o mesmo valor (R$ 50+); dois lançados à mão iguais na mesma conta.
+const isBankTx = t => t.src === 'ofx' || !!t.ofxId;
+const srcLabel = t => t.src === 'ofx' ? 'extrato do banco' : t.ofxId ? 'histórico, conferido no extrato' : t.src === 'mf' ? 'histórico (Minhas Finanças)' : 'lançado por você';
+function dupPairs(){
+  const from = addDays(todayStr(), -150), by = {};
+  for (const t of S.transactions) if (t.date >= from && Math.abs(t.amount) >= 1) (by[Math.round(t.amount * 100)] ||= []).push(t);
+  const out = [], used = new Set();
+  for (const list of Object.values(by)){
+    if (list.length < 2) continue;
+    const cand = [];
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++){
+      const a = list[i], b = list[j], d = dayDiff(a.date, b.date);
+      if (d > 3 || (a.notDup || []).includes(b.id) || (b.notDup || []).includes(a.id)) continue;
+      if (a.pair === b.id || b.pair === a.id) continue;
+      const ma = a.src === 'manual' && !a.ofxId, mb = b.src === 'manual' && !b.ofxId;
+      // dois do extrato: só com nome parecido no mesmo dia (duas parcelas ligadas ao mesmo débito são de propósito: o banco cobrou as duas juntas)
+      const bothBank = a.src === 'ofx' && b.src === 'ofx' && a.accountId === b.accountId && d === 0 && Math.abs(a.amount) >= 50 && [...settleWords(a.desc)].some(w => settleWords(b.desc).has(w));
+      const ok = (ma && isBankTx(b)) || (mb && isBankTx(a)) || bothBank
+        || (ma && mb && a.accountId === b.accountId && d <= 1);
+      if (ok) cand.push({ a, b, sc: d + (a.accountId === b.accountId ? 0 : 0.5) });
+    }
+    for (const c of cand.sort((x, y) => x.sc - y.sc)) if (!used.has(c.a.id) && !used.has(c.b.id)){ used.add(c.a.id); used.add(c.b.id); out.push(c); }
+  }
+  return out.sort((x, y) => y.a.date.localeCompare(x.a.date));
+}
+// junta dois registros do mesmo dinheiro: fica o do banco; o outro empresta categoria, rateio, comprovante e descrição
+function mergeDup(aId, bId){
+  const a = S.transactions.find(t => t.id === aId), b = S.transactions.find(t => t.id === bId); if (!a || !b) return;
+  const score = t => (isBankTx(t) ? 4 : 0) + (t.src === 'ofx' ? 1 : 0) + (t.categoryId ? 1 : 0);
+  const [keep, gone] = score(a) >= score(b) ? [a, b] : [b, a];
+  if (gone.categoryId && (!keep.categoryId || keep.status === 'auto' || isWeak(keep.categoryId) || !isBankTx(gone))){ keep.categoryId = gone.categoryId; if (gone.splits) keep.splits = gone.splits.map(p => ({ ...p })); else delete keep.splits; keep.status = 'manual'; }
+  if (gone.desc && gone.desc !== keep.desc) keep.memo = [keep.memo, gone.desc].filter(Boolean).join(' · ');
+  if (gone.att) keep.att = (keep.att || []).concat(gone.att);
+  if (isBankTx(gone)) keep.altIds = [...new Set([...(keep.altIds || []), gone.id, ...(gone.ofxId ? [gone.ofxId] : []), ...(gone.altIds || [])])];
+  S.transactions = S.transactions.filter(t => t !== gone);
+  return keep;
+}
+function vDups(){
+  const L = dupPairs(); if (!L.length) return '';
+  const line = t => `<div class="dup-l"><span class="num">${fmtDate(t.date)}</span> <b>${esc((t.desc || '').slice(0, 60))}</b><div class="muted">${esc(accName(t.accountId))} · ${srcLabel(t)}${t.categoryId ? ' · ' + esc(shortCat(t.categoryId)) : ''}</div></div>`;
+  return `<div class="card"><h2>Possíveis lançamentos repetidos (${L.length})</h2>
+    <p class="hint">O mesmo valor aparece duas vezes em datas próximas. Isso não muda a conferência de saldo (o que você lança à mão fica de fora dela), mas conta em dobro no Resumo e nos relatórios. Se for o mesmo dinheiro, toque em <b>É o mesmo: juntar</b>: fica o lançamento do banco, com a categoria e a descrição do seu.</p>
+    <table class="stack">${L.map(({ a, b }) => `<tr><td class="c-d">${line(a)}${line(b)}</td><td class="r num ${amtCls(a.amount)}" style="font-weight:600">${money(a.amount)}</td>
+      <td class="r" style="white-space:nowrap"><button class="btn small primary" data-act="dupmerge" data-a="${esc(a.id)}" data-b="${esc(b.id)}">É o mesmo: juntar</button> <button class="btn small" data-act="dupno" data-a="${esc(a.id)}" data-b="${esc(b.id)}">São diferentes</button></td></tr>`).join('')}</table></div>`;
+}
 function vConc(){
   const { accs, late, unseen } = concData();
   const accRows = accs.map(({ a, last, app, diff }) => {
@@ -2836,6 +2893,7 @@ function vConc(){
       <button class="btn small" data-act="schpost" data-id="${esc(s.id)}" title="Adiar 30 dias">Adiar</button>
       <button class="btn small danger" data-act="schdel" data-id="${esc(s.id)}" title="Não vai acontecer">✕</button></td></tr>`).join('')}</table>` : '<p class="muted">Nada pendente. ✓</p>'}
   </div>
+  ${vDups()}
   <div class="card"><h2>Lançados à mão que não apareceram no extrato (${unseen.length})</h2>
     <p class="hint">O extrato dessas contas já cobre a data, mas não trouxe um lançamento com o mesmo valor. Confira se o valor ou a conta estão certos.</p>
     ${unseen.length ? `<table class="stack">${unseen.map(t => `<tr class="erow" data-act="edit" data-id="${esc(t.id)}"><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}${t.att && t.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(t.id)}">${t.att.map(attIcon).join('')}</button>` : ''}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(catName(t.categoryId))} · ${esc(accName(t.accountId))}</div></td>
@@ -4249,6 +4307,8 @@ main.addEventListener('click', e => {
   else if (a === 'txaccept'){ setTxCat(id, b.dataset.cat, true); render(); }
   else if (a === 'acceptall') acceptAllSuggestions();
   else if (a === 'schdel'){ S.scheduled = S.scheduled.filter(s => s.id !== id); save(); render(); }
+  else if (a === 'dupmerge'){ const k = mergeDup(b.dataset.a, b.dataset.b); if (k){ reapplyPending(); save(); render(); toast(`Juntado: ficou um só lançamento de ${money(k.amount)} em ${fmtDate(k.date)} (${accName(k.accountId)}).`); } }
+  else if (a === 'dupno'){ const x = S.transactions.find(t => t.id === b.dataset.a), y = S.transactions.find(t => t.id === b.dataset.b); if (x && y){ (x.notDup ||= []).push(y.id); (y.notDup ||= []).push(x.id); save(); render(); toast('Ok, ficam os dois.'); } }
   else if (a === 'mflateclr'){
     const ids = new Set(concData().late.filter(x => x.s.kind !== 'manual' && !x.s.fx).map(x => x.s.id));
     if (!ids.size || !confirm(`Tirar ${ids.size} previsto(s) vencido(s) que vieram do histórico do Minhas Finanças?\n\nSão compromissos antigos que não apareceram nos extratos (IPTU, parcelas, transferências…). O que foi pago de verdade continua lançado pelo extrato. Os previstos futuros não mudam.`)) return;
