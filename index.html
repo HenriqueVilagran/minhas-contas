@@ -267,7 +267,7 @@ dialog::backdrop{background:rgba(10,15,25,.45);backdrop-filter:blur(2px)}
 dialog form{padding:20px 22px;display:grid;gap:13px}
 .clk{cursor:pointer;transition:transform .12s,box-shadow .12s,border-color .12s}
 .clk:hover{transform:translateY(-2px);box-shadow:0 0 0 1px rgba(56,225,255,.45),0 8px 26px rgba(56,225,255,.12)}
-#fedit :disabled{opacity:.5;cursor:not-allowed}.fixbox{border:1px solid var(--border);border-radius:10px;padding:10px 12px}.fixbox .chk{display:flex;gap:8px;align-items:center;font-weight:500}.fixbox .chk input{width:auto}#fedit label:has(:disabled){opacity:.75}.erow{cursor:pointer}.sq{width:100%;font-size:17px;padding:12px 14px;margin:4px 0 12px;border-radius:12px}@media(max-width:700px){.hide-m{display:none}}.dupbox{border:1px solid #ffd27a;background:rgba(255,210,122,.08);border-radius:12px;padding:10px 12px;display:grid;gap:6px}.dup-it{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.06)}.q-card{display:grid;gap:8px;padding:18px}.q-pos{font-size:.85em}.q-name{font-size:1.25em;font-weight:700;line-height:1.25;word-break:break-word}.q-amt{font-size:1.6em;font-weight:700}.q-ex{font-size:.9em}.q-cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:6px}.q-cat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px 14px;min-height:64px;border-radius:12px;border:1px solid rgba(56,225,255,.25);background:rgba(56,225,255,.06);color:inherit;font:inherit;font-weight:600;cursor:pointer}.q-cat span{font-size:.72em;font-weight:500;opacity:.7}.q-cat.sug{border-color:#38e1ff;background:rgba(56,225,255,.16)}.q-cat:active{transform:scale(.97)}.q-more{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}.q-more select{flex:1 1 200px;min-width:0}@media(max-width:700px){.q-cats{grid-template-columns:1fr 1fr}}.ext-nav{justify-content:center;gap:14px;margin:4px 0 10px}.ext-nav b{min-width:90px;text-align:center}.ext-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.ext-sum>div{display:flex;flex-direction:column;gap:2px}.ext-sum b{font-size:1.05em}@media(max-width:700px){.ext-sum{grid-template-columns:1fr 1fr}}.erow:hover>td{background:rgba(56,225,255,.06)}
+#fedit :disabled{opacity:.5;cursor:not-allowed}.plan-in{width:100%;text-align:right;padding:6px 8px}.kpi .plan-in{width:110px;display:inline-block}.plan-t select{min-width:110px}@media(max-width:700px){.plan-t td:nth-child(2),.plan-t td:nth-child(3){display:inline-block!important;width:48%!important;vertical-align:middle}.plan-t td:nth-child(2) select{width:100%}}.plan-foot{justify-content:flex-end;gap:10px;margin:16px 0 6px;flex-wrap:wrap}.ok-note{border-color:rgba(52,211,153,.4)!important}.fixbox{border:1px solid var(--border);border-radius:10px;padding:10px 12px}.fixbox .chk{display:flex;gap:8px;align-items:center;font-weight:500}.fixbox .chk input{width:auto}#fedit label:has(:disabled){opacity:.75}.erow{cursor:pointer}.sq{width:100%;font-size:17px;padding:12px 14px;margin:4px 0 12px;border-radius:12px}@media(max-width:700px){.hide-m{display:none}}.dupbox{border:1px solid #ffd27a;background:rgba(255,210,122,.08);border-radius:12px;padding:10px 12px;display:grid;gap:6px}.dup-it{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.06)}.q-card{display:grid;gap:8px;padding:18px}.q-pos{font-size:.85em}.q-name{font-size:1.25em;font-weight:700;line-height:1.25;word-break:break-word}.q-amt{font-size:1.6em;font-weight:700}.q-ex{font-size:.9em}.q-cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:6px}.q-cat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px 14px;min-height:64px;border-radius:12px;border:1px solid rgba(56,225,255,.25);background:rgba(56,225,255,.06);color:inherit;font:inherit;font-weight:600;cursor:pointer}.q-cat span{font-size:.72em;font-weight:500;opacity:.7}.q-cat.sug{border-color:#38e1ff;background:rgba(56,225,255,.16)}.q-cat:active{transform:scale(.97)}.q-more{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}.q-more select{flex:1 1 200px;min-width:0}@media(max-width:700px){.q-cats{grid-template-columns:1fr 1fr}}.ext-nav{justify-content:center;gap:14px;margin:4px 0 10px}.ext-nav b{min-width:90px;text-align:center}.ext-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.ext-sum>div{display:flex;flex-direction:column;gap:2px}.ext-sum b{font-size:1.05em}@media(max-width:700px){.ext-sum{grid-template-columns:1fr 1fr}}.erow:hover>td{background:rgba(56,225,255,.06)}
 .clk:focus-visible{outline:2px solid #38e1ff;outline-offset:2px}
 .drill-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:4px 0 14px}
 .drill-t{flex:1;min-width:180px}.drill-t h2{margin:0;font-size:18px}
@@ -2925,6 +2925,7 @@ function openSearch(){
 document.addEventListener('input', e => { if (e.target.id === 'sq'){ UI.sq = e.target.value; $('#sres').innerHTML = searchResults(UI.sq); } });
 function vDrill(k){
   if (k === 'busca') return vSearch();
+  if (k === 'plano') return vPlan();
   if (k === 'acc') return vAccStatement(UI.drillAcc, UI.drillM || todayStr().slice(0, 7));
   const tdy = todayStr(), d30 = addDays(tdy, 30);
   const head = (title, sub, total, cls) => `<div class="drill-head"><button class="btn" data-act="drillback">‹ Voltar</button>
@@ -3079,7 +3080,8 @@ function budgetAvg(ms, m, byGroup){
 }
 function vBudget(m, ms, byGroup, cur){
   const set = Object.entries(S.prefs.budgets).filter(([g, v]) => v > 0 && inAreaG(g) && S.categories.some(c => reportGroup(c) === g));
-  if (!set.length && !UI.budEdit) return `<div class="card budget-empty"><div><b>Orçamento</b> <span class="muted">Defina quanto quer gastar por mês em cada categoria e acompanhe aqui o quanto falta.</span></div><button class="btn small" data-act="budedit">Definir limites</button></div>`;
+  const yr = m.slice(0, 4), setY = String(S.prefs.budgetsYear) === yr ? Object.entries(S.prefs.budgetsY || {}).filter(([g, v]) => v > 0 && inAreaG(g)) : [];
+  if (!set.length && !setY.length && !UI.budEdit) return `<div class="card budget-empty"><div><b>Orçamento</b> <span class="muted">Defina quanto quer gastar por mês em cada categoria e acompanhe aqui o quanto falta.</span></div><span class="row" style="gap:8px"><button class="btn small primary" data-act="drill" data-k="plano">📅 Montar orçamento ${planYear()}</button><button class="btn small" data-act="budedit">Definir limites</button></span></div>`;
   const avg = budgetAvg(ms, m, byGroup);
   if (UI.budEdit){
     const gs = expenseGroups(), nAvg = gs.filter(g => !(S.prefs.budgets[g] > 0) && avg[g] >= 1).length;
@@ -3105,13 +3107,146 @@ function vBudget(m, ms, byGroup, cur){
         <div class="val"><span class="num" style="font-weight:600">${money(sp)}</span> <span class="muted num">de ${money(lim)}</span><div class="muted">${st}</div></div>
       </div>`;
     }).join('');
+  let yRows = '';
+  if (setY.length){
+    const msY = []; for (let k = 1; k <= +m.slice(5, 7); k++) msY.push(`${yr}-${pad(k)}`);
+    const tots = msY.map(byGroup), fy = isNow ? (+m.slice(5, 7) - 1 + frac) / 12 : +m.slice(5, 7) / 12;
+    yRows = `<div class="drill-sub" style="margin:14px 0 4px"><b>No ano de ${yr}</b> <span class="muted">· gasto de jan até ${monthLabel(m)}</span></div>` + setY.map(([g, lim]) => {
+      const sp = Math.max(0, tots.reduce((a, o) => a + ((o[g] || {}).total || 0), 0)), over = sp > lim + 0.005;
+      return `<div class="budrow"><div class="name">${esc(gLabel(g))}</div>
+        <div class="track bud"><i class="pace" style="left:${(fy * 100).toFixed(1)}%" title="${Math.round(fy * 100)}% do ano"></i><div class="fill ${over ? 'over' : ''}" style="width:${Math.min(100, sp / lim * 100).toFixed(1)}%"></div></div>
+        <div class="val"><span class="num" style="font-weight:600">${money(sp)}</span> <span class="muted num">de ${money(lim)}/ano</span><div class="muted">${over ? `<span class="neg">passou ${money(sp - lim)}</span>` : `<span class="pos">falta ${money(lim - sp)}</span>`}</div></div></div>`;
+    }).join('');
+  }
   const pend = (cur.__pend || {}).total || 0;
-  return `<div class="card"><div class="card-head"><h2>Orçamento</h2><span class="muted">${monthLabel(m)}${isNow ? ` · dia ${+today.slice(8, 10)} de ${days}` : ''}</span><span class="more"><button class="btn small" data-act="budedit">Editar limites</button></span></div>
-    ${rows}
+  return `<div class="card"><div class="card-head"><h2>Orçamento</h2><span class="muted">${monthLabel(m)}${isNow ? ` · dia ${+today.slice(8, 10)} de ${days}` : ''}</span><span class="more row" style="gap:8px"><button class="btn small" data-act="drill" data-k="plano">📅 Orçamento ${planYear()}</button><button class="btn small" data-act="budedit">Editar limites</button></span></div>
+    ${rows}${yRows}
     <div class="budtot"><span>Total dos limites</span><span class="num"><b>${money(ts)}</b> de ${money(tb)} · <span class="${ts > tb ? 'neg' : 'pos'}">${ts > tb ? 'passou ' + money(ts - tb) : 'falta ' + money(tb - ts)}</span></span></div>
     ${pend >= 1 ? `<p class="muted" style="margin:8px 0 0">${money(pend)} ainda a classificar não entram aqui. <button class="link" data-act="goto" data-tab="pend" data-pm="${m}">Classificar →</button></p>` : ''}
     ${isNow ? '<p class="muted" style="margin:6px 0 0">A linha fina na barra marca onde o mês está hoje. Barra amarela: gastando mais rápido que o mês anda.</p>' : ''}
   </div>`;
+}
+// ---------- orçamento do ano: parte do histórico dos últimos 12 meses completos ----------
+// Grupo que aparece em 9+ meses vira limite POR MÊS (pelo mês típico, sem os meses fora do normal);
+// grupo que aparece em poucos meses (rebanho, lavoura, viagens…) vira limite NO ANO.
+const planYear = () => { const t = todayStr(); return +t.slice(0, 4) + (+t.slice(5, 7) >= 10 ? 1 : 0); };
+const plain0 = v => String(Math.round(v)).replace('.', ',');
+function planBase(){
+  const c = curMonth(), M = [];
+  for (let i = 12; i >= 1; i--) M.push(addMonths(c + '-01', -i).slice(0, 7));
+  const exp = {}, inc = {}, add = (o, g, m, v) => { (o[g] ||= {})[m] = ((o[g] || {})[m] || 0) + v; };
+  for (const t of allParts()){
+    const m = t.date.slice(0, 7); if (!M.includes(m) || isNeutral(t) || t.categoryId === 'transf') continue;
+    const [a, b] = flowOf(t), g = t.categoryId ? groupName(t.categoryId) : 'A classificar';
+    if (b) add(exp, g, m, b); if (a) add(inc, g, m, a);
+  }
+  const stat = mm => {
+    const v = M.map(m => (mm || {})[m] || 0), n = v.filter(x => x > 0.01).length, med = median(v), total = v.reduce((a, x) => a + x, 0);
+    if (n >= 9){
+      const keep = v.filter(x => !(med > 0 && x > 2.5 * med)), ks = keep.reduce((a, x) => a + x, 0);
+      return { n, total, typ: ks / 12, fora: total - ks, mode: 'mes', sug: Math.ceil(ks / 12 / 50) * 50 };
+    }
+    return { n, total, typ: total / 12, fora: 0, mode: 'ano', sug: Math.ceil(total / 100) * 100 };
+  };
+  const E = {}, I = {};
+  for (const g of new Set([...expenseGroups0(), ...Object.keys(exp)])) if (g !== 'A classificar') E[g] = stat(exp[g]);
+  for (const g of Object.keys(inc)) if (g !== 'A classificar') I[g] = stat(inc[g]);
+  const incTyp = Object.values(I).reduce((a, s) => a + (s.mode === 'mes' ? s.typ : 0), 0);
+  return { M, E, I, incTyp, pend: Object.values(exp['A classificar'] || {}).reduce((a, x) => a + x, 0) };
+}
+function expenseGroups0(){ return [...new Set(S.categories.filter(c => c.kind === 'despesa').map(reportGroup))]; }
+function planInit(force){
+  const y = planYear(), P = S.prefs.plan;
+  if (P && P.year === y && !force) return P;
+  const B = planBase(), exp = {};
+  for (const [g, s] of Object.entries(B.E)) if (s.total >= 1) exp[g] = { mode: s.mode, v: s.sug };
+  S.prefs.plan = { year: y, exp, inc: Math.floor(B.incTyp / 50) * 50, applied: false };
+  save(); return S.prefs.plan;
+}
+// lançamentos que se repetem com o mesmo valor e no mesmo dia do mês (mesmo que o banco mude o nome)
+const FIX_LIKE = /conta|luz|[áa]gua|energia|internet|telefone|celular|aluguel|escola|financ|cons[óo]rcio|condom|seguro|plano|assinatura|mensal|sal[áa]rio|pr[óo]-labore|faxin|previd/i;
+function fixCands(B){
+  const M = B.M, recent = M.slice(-3), out = [];
+  const byCat = {};
+  for (const t of S.transactions){
+    const m = t.date.slice(0, 7); if (!M.includes(m) || !t.categoryId || t.categoryId === 'transf' || isNeutral(t) || (t.splits && t.splits.length > 1)) continue;
+    (byCat[t.categoryId] ||= []).push(t);
+  }
+  for (const [cid, list] of Object.entries(byCat)){
+    const cl = [];
+    for (const t of list.sort((a, b) => a.date.localeCompare(b.date))){
+      const a = Math.abs(t.amount), d = +t.date.slice(8, 10);
+      const k = cl.find(c => Math.abs(a - c.ref) / c.ref <= 0.3 && Math.min(Math.abs(d - c.day), 31 - Math.abs(d - c.day)) <= 6);
+      if (k){ k.items.push(t); k.ref = median(k.items.map(x => Math.abs(x.amount))); } else cl.push({ ref: a, day: d, items: [t] });
+    }
+    // duas contas na mesma categoria com valor e dia parecidos (TV e água): separa pela primeira palavra do nome
+    const sig = t => (plain(t.desc).replace(/^(PIX (ENVIADO|RECEBIDO)( DE| PARA)?|DEBITO AUT(OM)?\.?|PAGAMENTO (PARA|DE)|PGTO|PAG)\s+/, '').match(/[A-Z]{3,}/) || [''])[0];
+    const cl2 = [];
+    for (const c of cl){
+      const ms0 = new Set(c.items.map(t => t.date.slice(0, 7)));
+      if (c.items.length <= ms0.size * 1.4){ cl2.push(c); continue; }
+      const by = {}; for (const t of c.items) (by[sig(t)] ||= []).push(t);
+      for (const items of Object.values(by)) cl2.push({ ref: median(items.map(x => Math.abs(x.amount))), items });
+    }
+    for (const c of cl2){
+      const ms = new Set(c.items.map(t => t.date.slice(0, 7)));
+      if (ms.size < 6 || c.items.length > ms.size * 1.4 || !recent.some(m => ms.has(m))) continue;
+      // valor estável (até 12% de variação); contas de consumo, escola, financiamento etc. podem variar até 40%
+      const vals = c.items.map(x => Math.abs(x.amount)), mu = vals.reduce((x, y) => x + y, 0) / vals.length;
+      const cv = Math.sqrt(vals.reduce((x, y) => x + (y - mu) ** 2, 0) / vals.length) / mu;
+      if (median(vals) < 50 || /juros|iof/i.test(catName(cid) + ' ' + c.items[0].desc) || /TARIFA/i.test(c.items[0].desc)) continue;
+      if (cv > (FIX_LIKE.test(catName(cid)) ? 0.4 : 0.12)) continue;
+      const last = c.items[c.items.length - 1], amt = round2(median(c.items.map(x => Math.abs(x.amount)))) * Math.sign(last.amount);
+      if ((S.fixas || []).some(f => !f.end && f.categoryId === cid && Math.abs(Math.abs(f.amount) - Math.abs(amt)) / Math.abs(amt) <= 0.3)) continue;
+      const desc = (last.memo && last.src === 'ofx' ? last.memo : last.desc).replace(/\s*\d{1,3}\/\d{1,3}\b.*$/, '').replace(/\s+/g, ' ').trim().slice(0, 60) || catName(cid);
+      out.push({ id: cid + '|' + Math.round(c.ref), cid, amount: amt, day: Math.round(median(c.items.map(x => +x.date.slice(8, 10)))), accountId: last.accountId, desc, n: ms.size });
+    }
+  }
+  return out.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+}
+function vPlan(){
+  const P = planInit(), B = planBase(), y = P.year, cands = fixCands(B);
+  UI.planCands = cands;
+  const head = `<div class="drill-head"><button class="btn" data-act="drillback">‹ Voltar</button>
+    <div class="drill-t"><h2>Orçamento ${y}</h2><div class="muted">sugestão a partir de ${monthLabel(B.M[0])} a ${monthLabel(B.M[11])} · ajuste o que quiser</div></div></div>`;
+  let mes = 0, ano = 0;
+  for (const x of Object.values(P.exp)) if (x.v > 0){ if (x.mode === 'mes') mes += x.v; else if (x.mode === 'ano') ano += x.v; }
+  const incY = (P.inc || 0) * 12, gastoY = mes * 12 + ano, res = incY - gastoY;
+  const sum = `<div class="kpis plan-k">
+      <div class="kpi"><div class="l"><i style="background:var(--s1)"></i>Receita esperada</div><div class="v num pos">${money(incY)}</div>
+        <div class="delta">por mês: <input type="text" inputmode="decimal" class="plan-in" data-act="planinc" value="${plain0(P.inc || 0)}"> <span class="muted">(típico do histórico: ${money(B.incTyp)})</span></div></div>
+      <div class="kpi"><div class="l"><i style="background:var(--s2)"></i>Gastos planejados</div><div class="v num neg">${money(gastoY)}</div>
+        <div class="delta">${money(mes)}/mês × 12 + ${money(ano)} no ano</div></div>
+      <div class="kpi"><div class="l">Deve sobrar em ${y}</div><div class="v num ${amtCls(res)}">${money(res)}</div><div class="delta">${money(res / 12)} por mês</div></div>
+    </div>
+    ${res < 0 ? `<div class="warn"><span><b>O plano fecha no vermelho:</b> faltam ${money(-res / 12)} por mês. Diminua limites abaixo ou aumente a receita esperada. No histórico, os juros do cheque especial custaram ${money(((B.E[Object.keys(B.E).find(g => /financeiro/i.test(g))] || {}).typ || 0))} por mês em média no grupo Financeiro.</span></div>` : `<div class="warn ok-note"><span>O plano fecha no azul. Bom momento para separar uma reserva.</span></div>`}
+    ${B.pend >= 1 ? `<p class="muted">${money(B.pend)} do período ainda está a classificar e não entrou na conta. <button class="link" data-act="goto" data-tab="pend">Classificar →</button></p>` : ''}`;
+  const tops = {};
+  for (const g of Object.keys(B.E).filter(g => B.E[g].total >= 1 || (P.exp[g] && P.exp[g].v > 0))) (tops[splitPath(g)[0]] ||= []).push(g);
+  const rowsOf = gs => gs.sort((a, b) => (B.E[b].total) - (B.E[a].total)).map(g => {
+    const s = B.E[g], x = P.exp[g] || { mode: 'off', v: 0 };
+    const hist = s.n >= 9 ? `${s.n} de 12 meses · típico ${money(s.typ)}/mês${s.fora >= 1 ? ` · + ${money(s.fora)} fora do normal` : ''}` : `${s.n} de 12 meses · ${money(s.total)} no ano`;
+    const eqY = x.mode === 'mes' ? x.v * 12 : x.mode === 'ano' ? x.v : 0;
+    return `<tr><td class="c-d"><b>${esc(splitPath(g).slice(1).join(SEP) || g)}</b><div class="muted">${hist}</div></td>
+      <td style="width:1%"><select data-act="planmode" data-g="${esc(g)}"><option value="mes"${x.mode === 'mes' ? ' selected' : ''}>por mês</option><option value="ano"${x.mode === 'ano' ? ' selected' : ''}>no ano</option><option value="off"${x.mode === 'off' ? ' selected' : ''}>sem limite</option></select></td>
+      <td style="width:120px"><input type="text" inputmode="decimal" class="plan-in" data-act="planv" data-g="${esc(g)}" value="${x.mode === 'off' ? '' : plain0(x.v)}"${x.mode === 'off' ? ' disabled placeholder="—"' : ''}></td>
+      <td class="r num muted hide-m" style="width:120px">${eqY ? money(eqY) + '/ano' : ''}</td></tr>`;
+  }).join('');
+  const groups = Object.keys(tops).sort((a, b) => a.localeCompare(b, 'pt')).map(t => {
+    const tot = tops[t].reduce((a, g) => { const x = P.exp[g]; return a + (!x ? 0 : x.mode === 'mes' ? x.v * 12 : x.mode === 'ano' ? x.v : 0); }, 0);
+    return `<h3 class="drill-sub">${esc(t)} <span class="muted">· ${money(tot)} no ano</span></h3><div class="card" style="padding:6px 10px"><table class="stack plan-t">${rowsOf(tops[t])}</table></div>`;
+  }).join('');
+  const fix = cands.length ? `<h3 class="drill-sub">Fixos que se repetem todo mês <span class="muted">· viram "fixa mensal" e aparecem como previstos em ${y}</span></h3>
+    <div class="card" style="padding:6px 10px"><table class="stack">${cands.map((c, i) => `<tr><td class="c-d">${esc(c.desc)}<div class="muted">${esc(catName(c.cid))} · ${esc(accName(c.accountId))} · dia ${c.day} · em ${c.n} de 12 meses</div></td>
+      <td class="r num ${amtCls(c.amount)}">${money(c.amount)}</td><td style="width:1%"><button class="btn small" data-act="planfix" data-i="${i}">🔁 Criar fixa</button></td></tr>`).join('')}</table></div>
+    ${cands.length > 1 ? `<p><button class="btn small" data-act="planfixall">🔁 Criar todas (${cands.length})</button> <span class="muted">Confira o valor depois: tocando em qualquer mês da fixa dá para ajustar daqui pra frente.</span></p>` : ''}` : '';
+  return head + sum + groups + fix + `<div class="row plan-foot"><button class="btn" data-act="planreset">↺ Recalcular sugestões</button>
+    <button class="btn primary" data-act="planapply">✓ Usar estes limites no Resumo</button></div>
+    <p class="muted">"Por mês" aparece no Orçamento do Resumo como hoje. "No ano" acompanha o gasto acumulado desde janeiro contra o limite do ano, bom para rebanho, lavoura e outras despesas que se concentram em poucos meses.</p>`;
+}
+function planCreateFix(c){
+  const y = planYear(), start = `${y}-01-${pad(Math.min(c.day, 28))}`, stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  S.fixas.push({ id: stamp, desc: c.desc, amount: c.amount, accountId: c.accountId, categoryId: c.cid, start: c.day > 28 ? `${y}-01-${pad(c.day)}` : start, gen: null, end: null });
 }
 function vScheduled(){
   const tdy = todayStr(), lim = addDays(tdy, 45), old = addDays(tdy, -45);
@@ -3500,6 +3635,7 @@ function render(){
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === UI.tab));
   $('#pageTitle').textContent = { resumo: 'Resumo', pend: 'A classificar', conc: 'Conciliação', tx: 'Transações', cat: 'Categorias e regras', contas: 'Contas e backup' }[UI.tab];
   if (UI.drill === 'busca') $('#pageTitle').textContent = 'Buscar';
+  if (UI.drill === 'plano') $('#pageTitle').textContent = 'Orçamento ' + planYear();
   $('#main').innerHTML = UI.drill && UI.tab !== 'resumo' ? vDrill(UI.drill) : { resumo: vResumo, pend: vPend, conc: vConc, tx: vTx, cat: vCat, contas: vContas }[UI.tab]();
   if (UI.tab === 'resumo') wireChart();
   if (UI.tab === 'tx' && $('#txlist')) renderTxList();
@@ -3708,6 +3844,21 @@ main.addEventListener('click', e => {
   else if (a === 'plano'){ if (confirm('Aplicar o plano de contas por centro de custo? Dá para desfazer logo em seguida.')) applyPlan(); }
   else if (a === 'split') openSplit(id);
   else if (a === 'budedit'){ UI.budEdit = !UI.budEdit; render(); }
+  else if (a === 'planfix' || a === 'planfixall'){
+    const list = a === 'planfix' ? [UI.planCands[+b.dataset.i]] : UI.planCands;
+    if (a === 'planfixall' && !confirm(`Criar ${list.length} fixas mensais a partir de janeiro de ${planYear()}? Cada uma vira previsto todo mês; dá para ajustar ou parar tocando em qualquer mês dela.`)) return;
+    for (const c of list) if (c) planCreateFix(c);
+    ensureFixas(); save(); const y0 = scrollY; render(); scrollTo(0, y0); toast(`${list.length} fixa(s) mensal(is) criada(s): já aparecem como previstas em ${planYear()}.`);
+  }
+  else if (a === 'planreset'){ if (confirm('Recalcular as sugestões pelo histórico? Os valores que você ajustou aqui voltam para a sugestão.')){ planInit(true); render(); toast('Sugestões recalculadas.'); } }
+  else if (a === 'planapply'){
+    const P = S.prefs.plan, mes = {}, ano = {};
+    for (const [g, x] of Object.entries(P.exp)) if (x.v > 0){ if (x.mode === 'mes') mes[g] = x.v; else if (x.mode === 'ano') ano[g] = x.v; }
+    const had = Object.values(S.prefs.budgets).some(v => v > 0);
+    if (!confirm(`Usar no Resumo ${Object.keys(mes).length} limite(s) por mês e ${Object.keys(ano).length} limite(s) no ano de ${P.year}?` + (had ? '\n\nOs limites por mês que você tinha antes são substituídos.' : ''))) return;
+    S.prefs.budgets = mes; S.prefs.budgetsY = ano; S.prefs.budgetsYear = P.year; P.applied = true;
+    save(); UI.drill = null; UI.month = curMonth(); history.replaceState({}, ''); render(); scrollTo(0, 0); toast('Orçamento aplicado. Ele aparece no Resumo de cada mês.');
+  }
   else if (a === 'budavg'){
     const ms = months(), m = UI.month || ms[0], i = ms.indexOf(m), prev = ms.slice(i + 1, i + 4);
     let n = 0;
@@ -3833,6 +3984,14 @@ main.addEventListener('change', e => {
     const g = el.dataset.g, n = num(/^\s*\d{1,3}(\.\d{3})+\s*$/.test(v) ? v.replace(/\./g, '') : v);  // "1.000" é mil
     if (!v.trim() || !(n > 0)){ delete S.prefs.budgets[g]; el.value = ''; } else { S.prefs.budgets[g] = Math.abs(n); el.value = String(S.prefs.budgets[g]).replace('.', ','); }
     save();
+  }
+  else if (a === 'planinc' || a === 'planv' || a === 'planmode'){
+    const P = S.prefs.plan, n = Math.abs(num(/^\s*\d{1,3}(\.\d{3})+\s*$/.test(v) ? v.replace(/\./g, '') : v)) || 0;
+    if (a === 'planinc') P.inc = n;
+    else { const g = el.dataset.g, x = P.exp[g] ||= { mode: 'mes', v: 0 }, s0 = (planBase().E[g] || {});
+      if (a === 'planv') x.v = n;
+      else { const old = x.mode; x.mode = v; if (v !== 'off' && (!x.v || old === 'off' || old !== v)) x.v = v === 'ano' ? (old === 'mes' && x.v ? x.v * 12 : Math.ceil((s0.total || 0) / 100) * 100) : (old === 'ano' && x.v ? Math.ceil(x.v / 12 / 50) * 50 : Math.ceil((s0.typ || 0) / 50) * 50); } }
+    save(); const y0 = scrollY; render(); scrollTo(0, y0);
   }
   else if (a === 'pmonth'){ UI.pm = v; render(); scrollTo(0, 0); }
   else if (a === 'gcat' && v) assignGroup(el.dataset.key, v);
