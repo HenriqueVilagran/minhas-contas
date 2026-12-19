@@ -2780,7 +2780,8 @@ function vConc(){
     ${accRows ? `<table class="stack"><tr><th>Conta</th><th class="r">Saldo no banco</th><th class="r">Saldo no app</th><th>Situação</th><th></th></tr>${accRows}</table>` : '<p class="muted">Importe um extrato OFX para conferir saldos.</p>'}
   </div>
   <div class="card"><h2>Previstos que venceram e não apareceram no extrato (${late.length})</h2>
-    <p class="hint">Pode ser que o valor tenha vindo diferente (ex.: conta de luz) ou que ainda não tenha sido pago. Se achar o lançamento certo, clique em "É este".</p>
+    <p class="hint">São compromissos agendados (a maioria veio do histórico do Minhas Finanças) cuja data já passou, e o app não achou o pagamento nos extratos. Os que o banco mostrou com o mesmo nome e valor parecido o app já resolve sozinho. Para cada um que sobrou: <b>É este</b> se um dos lançamentos sugeridos for o pagamento; <b>Já paguei</b> se pagou por fora (dinheiro, outra conta sem extrato); <b>✕</b> se não vai acontecer ou já está lançado de outro jeito.</p>
+    ${late.filter(x => x.s.kind !== 'manual' && !x.s.fx).length > 1 ? `<p><button class="btn small" data-act="mflateclr">🧹 Tirar os ${late.filter(x => x.s.kind !== 'manual' && !x.s.fx).length} vencidos que vieram do Minhas Finanças</button> <span class="muted">Os pagamentos de verdade continuam lançados pelo extrato; só some o aviso.</span></p>` : ''}
     ${late.length ? `<table class="stack">${late.map(({ s, cands }) => `<tr class="erow" data-act="edit" data-id="${esc(s.id)}"><td class="num dcol">${fmtDate(s.due)}</td><td class="c-d">${esc(s.desc)}${s.att && s.att.length ? `<button class="link attic" data-act="attview" data-id="${esc(s.id)}">${s.att.map(attIcon).join('')}</button>` : ''}<div class="muted"><span class="mdate">${fmtDate(s.due)} · </span>${(s.splits && s.splits.length > 1 ? '✂ ' + s.splits.map(p => esc(shortCat(p.categoryId))).join(' + ') : esc(catName(s.categoryId)))} · ${esc(accName(s.accountId))}</div>
       ${cands.length ? `<div class="cand">${cands.map(t => candBtn(s, t)).join('')}</div>` : ''}</td>
       <td class="r num c-v ${amtCls(s.amount)}">${money(s.amount)}</td>
@@ -2801,6 +2802,37 @@ function carrySplits(t, s){
   const k = t.amount / s.amount, ps = s.splits.map(p => ({ categoryId: p.categoryId, amount: round2(p.amount * k) }));
   ps[0].amount = round2(ps[0].amount + t.amount - ps.reduce((a, p) => a + p.amount, 0));  // centavos de arredondamento ficam na maior parte
   t.splits = ps;
+}
+// Previsto vencido que o banco já mostrou: resolve sozinho.
+// 1) cópia de um previsto que já foi conciliado (acontece ao reimportar o histórico depois dos extratos): o lançamento do banco
+//    da mesma conta, até 6 dias de diferença, valor até 10% diferente e com palavra em comum (ou mesma categoria) já está marcado como previsto → apaga a cópia;
+// 2) lançamento do banco com o MESMO valor, até 4 dias de diferença e ainda sem previsto → concilia, como a importação faria.
+const SETTLE_STOP = new Set(['DEBITO','DEBITOS','AUTOM','AUTO','ENVIADO','ENVIADA','RECEBIDO','PAGAMENTO','PAGTO','PGTO','CONTA','PARA','COMPRA','CARTAO','LTDA','TRANSF','TRANSFERENCIA','BOLETO']);
+const settleWords = t => new Set(plain(t || '').split(/[^A-Z]+/).filter(w => w.length >= 4 && !SETTLE_STOP.has(w)));
+function settleLate(){
+  const tdy = todayStr(), used = new Set(), out = { dup: 0, match: 0 }, drop = new Set(), lastBy = {};
+  const late = S.scheduled.filter(s => s.due && s.due < tdy).sort((a, b) => a.due.localeCompare(b.due));
+  for (const s of late){
+    const ls = lastBy[s.accountId] ??= lastStatement(s.accountId); if (!ls || ls < s.due) continue;
+    const ws = settleWords(s.desc), near = S.transactions.filter(t => t.accountId === s.accountId && t.src === 'ofx' && !used.has(t.id) && Math.sign(t.amount) === Math.sign(s.amount) && dayDiff(t.date, s.due) <= 6);
+    const common = t => [...settleWords(t.desc + ' ' + (t.memo || ''))].some(w => ws.has(w));
+    const exact = near.filter(t => t.status !== 'previsto' && Math.abs(t.amount - s.amount) < 0.005 && dayDiff(t.date, s.due) <= 4).sort((a, b) => dayDiff(a.date, s.due) - dayDiff(b.date, s.due))[0]
+      // 3) valor um pouco diferente (até 10%) mas com o mesmo nome: previdência que reajustou, boleto com desconto…
+      || near.filter(t => t.status !== 'previsto' && Math.abs(Math.abs(t.amount) - Math.abs(s.amount)) <= Math.abs(s.amount) * 0.1 && common(t)).sort((a, b) => dayDiff(a.date, s.due) - dayDiff(b.date, s.due))[0]
+      // 4) pago por OUTRA conta (ex.: boleto do Santander pago pela XP): mesmo nome e valor quase igual (até 2%)
+      || S.transactions.filter(t => t.accountId !== s.accountId && t.src === 'ofx' && !used.has(t.id) && t.status !== 'previsto' && Math.sign(t.amount) === Math.sign(s.amount) && dayDiff(t.date, s.due) <= 6
+        && Math.abs(Math.abs(t.amount) - Math.abs(s.amount)) <= Math.abs(s.amount) * 0.02 && common(t)).sort((a, b) => dayDiff(a.date, s.due) - dayDiff(b.date, s.due))[0];
+    if (exact){
+      if (!exact.categoryId || exact.status === 'auto' || exact.status === 'sugerido'){ exact.categoryId = s.categoryId; carrySplits(exact, s); }
+      exact.status = 'previsto'; exact.memo = s.desc + (Math.abs(exact.amount - s.amount) >= 0.01 ? ` (previsto ${money(s.amount)})` : ''); if (s.att) exact.att = (exact.att || []).concat(s.att);
+      used.add(exact.id); drop.add(s.id); out.match++; continue;
+    }
+    const twin = near.filter(t => t.status === 'previsto' && Math.abs(Math.abs(t.amount) - Math.abs(s.amount)) <= Math.abs(s.amount) * 0.1
+      && (t.categoryId === s.categoryId || common(t))).sort((a, b) => dayDiff(a.date, s.due) - dayDiff(b.date, s.due))[0];
+    if (twin){ used.add(twin.id); drop.add(s.id); out.dup++; }
+  }
+  if (drop.size) S.scheduled = S.scheduled.filter(x => !drop.has(x.id));
+  return out;
 }
 function linkScheduled(sid, txId){
   const s = S.scheduled.find(x => x.id === sid), t = S.transactions.find(x => x.id === txId);
@@ -3911,7 +3943,9 @@ function updateBadge(){
   $('#badge2').textContent = c; $('#badge2').hidden = !c;
 }
 function render(){
-  if (ensureFixas()) save();
+  let chg = ensureFixas();
+  if (S.transactions.length){ const st = settleLate(); if (st.dup || st.match){ chg = true; setTimeout(() => toast(`Conciliação: ${st.match + st.dup} previsto(s) vencido(s) já estavam no extrato do banco e foram resolvidos sozinhos${st.dup ? ` (${st.dup} eram cópias de previstos já conciliados)` : ''}.`), 300); } }
+  if (chg) save();
   updateBadge();
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === UI.tab));
   $('#pageTitle').textContent = { resumo: 'Resumo', pend: 'A classificar', conc: 'Conciliação', tx: 'Transações', cat: 'Categorias e regras', rel: 'Relatórios', contas: 'Contas e backup' }[UI.tab];
@@ -4168,6 +4202,12 @@ main.addEventListener('click', e => {
   else if (a === 'txaccept'){ setTxCat(id, b.dataset.cat, true); render(); }
   else if (a === 'acceptall') acceptAllSuggestions();
   else if (a === 'schdel'){ S.scheduled = S.scheduled.filter(s => s.id !== id); save(); render(); }
+  else if (a === 'mflateclr'){
+    const ids = new Set(concData().late.filter(x => x.s.kind !== 'manual' && !x.s.fx).map(x => x.s.id));
+    if (!ids.size || !confirm(`Tirar ${ids.size} previsto(s) vencido(s) que vieram do histórico do Minhas Finanças?\n\nSão compromissos antigos que não apareceram nos extratos (IPTU, parcelas, transferências…). O que foi pago de verdade continua lançado pelo extrato. Os previstos futuros não mudam.`)) return;
+    const snap = JSON.stringify(S); S.scheduled = S.scheduled.filter(x => !ids.has(x.id)); save(); render();
+    toast(`${ids.size} vencido(s) removido(s).`, 'Desfazer', () => { S = upgrade(JSON.parse(snap)); save(); render(); toast('Desfeito.'); });
+  }
   else if (a === 'link') linkScheduled(id, b.dataset.tx);
   else if (a === 'schpaid'){
     const s = S.scheduled.find(x => x.id === id); if (!s) return;
