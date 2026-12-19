@@ -2662,6 +2662,15 @@ function openEdit(id){
     ${hasSplit ? `<p class="muted" style="margin:0">✂ Rateado: ${t.splits.map(p => esc(shortCat(p.categoryId)) + ' ' + money(p.amount)).join(' + ')}.
       ${isSch ? '' : '<button type="button" class="link" data-x="split" style="font-weight:600">Ajustar o rateio</button>'}
       <button type="button" class="link" data-x="unsplit" style="font-weight:600">Pôr tudo numa categoria só</button></p>` : ''}
+    ${isSch ? `${(t.partial || []).length ? `<p class="muted" style="margin:0">Já ${sgn0 > 0 ? 'recebido' : 'pago'}: ${t.partial.map(x => `${money(Math.abs(x.amount))} em ${fmtDate(x.date)}`).join(' + ')} · total combinado ${money(Math.abs(t.partial.reduce((a, x) => a + x.amount, 0) + t.amount))}</p>` : ''}
+      <button type="button" class="link" data-x="partial" style="justify-self:start;font-weight:600">💵 <span id="ptlbl">${sgn0 > 0 ? 'Recebi' : 'Paguei'}</span> só uma parte</button>
+      <div class="fixbox" id="ptbox" hidden>
+        <div class="two"><label><span class="ptverb">${sgn0 > 0 ? 'Recebido' : 'Pago'}</span> agora (R$)<input type="text" name="ptv" inputmode="decimal" placeholder="0,00"></label>
+          <label>Data<input type="date" name="ptd" value="${todayStr()}"></label></div>
+        <div class="two"><label>Conta<select name="ptacc">${accOptions(t.accountId)}</select></label>
+          <label>Data para o restante<input type="date" name="ptrest" value="${t.due > todayStr() ? t.due : ''}"></label></div>
+        <p class="muted" id="ptmsg" style="margin:0">A parte <span class="ptverb">${sgn0 > 0 ? 'recebida' : 'paga'}</span> vira um lançamento feito; o restante continua previsto na data que você escolher.</p>
+      </div>` : ''}
     ${fx ? `<div class="fixbox"><label class="chk"><input type="checkbox" name="fxall" checked> Aplicar a mudança também aos meses seguintes desta fixa</label>
       <p class="muted" style="margin:4px 0 0">Desmarque para mudar só ${monthLabel(t.due.slice(0, 7))}. <b>Excluir</b> tira só este mês.</p>
       <button type="button" class="btn small" data-x="fxstop" style="margin-top:8px">⏹ Parar de repetir a partir de ${monthLabel(t.due.slice(0, 7))}</button></div>` : ''}
@@ -2681,12 +2690,22 @@ function openEdit(id){
     if (name){ const aid = 'man:' + plain(name); S.accounts[aid] ||= { id: aid, name, type: 'conta', src: 'manual' }; save(); f.conta.innerHTML = accOptions(aid); }
     else f.conta.innerHTML = accOptions(t.accountId);
   });
+  const ptUpd = () => {
+    if (!isSch) return;
+    const tot = Math.abs(num(f.valor.value)) || 0, pv = Math.abs(num(f.ptv.value)) || 0, rec = sgn() > 0;
+    f.querySelector('#ptlbl').textContent = rec ? 'Recebi' : 'Paguei';
+    f.querySelectorAll('.ptverb').forEach((el, i) => el.textContent = rec ? (i ? 'recebida' : 'Recebido') : (i ? 'paga' : 'Pago'));
+    f.querySelector('#ptmsg').innerHTML = pv > 0 && pv < tot ? `${rec ? 'Recebido' : 'Pago'} agora <b>${money(pv)}</b> · fica previsto o restante de <b>${money(tot - pv)}</b>${f.ptrest.value ? ' para ' + fmtDate(f.ptrest.value) : ' (escolha a data)'}.`
+      : pv >= tot && pv > 0 ? `O valor é igual ou maior que o total: para isso, use "Já paguei" na Conciliação ou mude o valor do previsto.` : `A parte ${rec ? 'recebida' : 'paga'} vira um lançamento feito; o restante continua previsto na data que você escolher.`;
+  };
+  if (isSch){ ['ptv', 'ptrest', 'valor'].forEach(n => f[n].addEventListener('input', ptUpd)); f.ptrest.addEventListener('change', ptUpd); f.querySelectorAll('[name=tipo]').forEach(r => r.addEventListener('change', ptUpd)); }
   f.addEventListener('click', e => {
     const x = (e.target.closest('[data-x]') || {}).dataset?.x; if (!x) return;
     if (x === 'cancel') dlg.close();
     else if (x === 'split'){ dlg.close(); openSplit(t.id); }
     else if (x === 'dosplit'){ wantSplit = true; f.requestSubmit(); }
     else if (x === 'unsplit'){ unsplit = true; f.querySelector('#ecatwrap').hidden = false; e.target.closest('p').hidden = true; }
+    else if (x === 'partial'){ const bx = f.querySelector('#ptbox'); bx.hidden = !bx.hidden; if (!bx.hidden) f.ptv.focus(); }
     else if (x === 'fxstop'){
       const m = t.due.slice(0, 7);
       if (!confirm(`Parar a fixa "${fx.desc}" a partir de ${monthLabel(m)}?\n\nOs previstos de ${monthLabel(m)} em diante são apagados e ela não se repete mais. O que já foi pago continua lançado.`)) return;
@@ -2704,6 +2723,14 @@ function openEdit(id){
     const ws = wantSplit; wantSplit = false;
     const desc = f.desc.value.trim(); if (!desc){ f.desc.focus(); return toast('Informe a descrição.'); }
     let cat = f.cat.value; if (cat === '__new') cat = '';
+    const ptOn = isSch && !f.querySelector('#ptbox').hidden && Math.abs(num(f.ptv.value)) > 0;
+    if (ptOn){
+      const tot = Math.abs(num(f.valor.value)), pv = Math.abs(num(f.ptv.value));
+      if (!(pv < tot)) return toast('A parte precisa ser menor que o total do previsto.');
+      if (!f.ptd.value) return toast('Informe a data em que ' + (sgn() > 0 ? 'recebeu.' : 'pagou.'));
+      if (!f.ptrest.value){ f.ptrest.focus(); return toast('Escolha a data para o restante.'); }
+      if (!S.accounts[f.ptacc.value]) return toast('Escolha a conta.');
+    }
     { const na = bank ? t.amount : round2(sgn() * Math.abs(num(f.valor.value)));
       if (!(t.splits && !unsplit) && cat && na && kindOff(cat, na) && (cat !== t.categoryId || na !== t.amount) && !confirm(mismatchMsg(cat, na))) return; }
     if (!bank){
@@ -2730,8 +2757,20 @@ function openEdit(id){
     if (catChanged && !isSch){ setTxCat(t.id, cat, true); render(); return; }
     if (catChanged) t.categoryId = cat || null;
     if (!isSch && unsplit && !catChanged && t.categoryId) t.status = 'manual';
-    let nf = 0;
-    if (fx && f.fxall && f.fxall.checked){
+    let nf = 0, ptMsg = '';
+    if (ptOn){
+      const pv = round2(sgn() * Math.abs(num(f.ptv.value))), tot = t.amount, rest = round2(tot - pv), k = pv / tot;
+      const stamp = Date.now().toString(36), desc2 = t.desc + ' (parcial)', { key, generic } = txKey(desc2, '', pv);
+      const sp = t.splits && t.splits.length > 1 ? t.splits.map(p => ({ ...p, amount: round2(p.amount * k) })) : null;
+      if (sp) sp[0].amount = round2(sp[0].amount + pv - sp.reduce((a, p) => a + p.amount, 0));
+      S.transactions.push({ id: 'man|' + stamp + '|p', accountId: f.ptacc.value, date: f.ptd.value, amount: pv, desc: desc2, memo: `parte de "${t.desc}" (${money(tot)})`, key, generic, categoryId: t.categoryId || null, status: 'manual', src: 'manual', ...(sp ? { splits: sp } : {}) });
+      if (t.splits && t.splits.length > 1){ t.splits.forEach((p, i) => p.amount = round2(p.amount - sp[i].amount)); }
+      (t.partial ||= []).push({ date: f.ptd.value, amount: pv, accountId: f.ptacc.value });
+      t.amount = rest; t.due = f.ptrest.value;
+      S.transactions.sort((a, b) => b.date.localeCompare(a.date));
+      ptMsg = `${pv > 0 ? 'Recebido' : 'Pago'} ${money(Math.abs(pv))} em ${fmtDate(f.ptd.value)}. Restante de ${money(Math.abs(rest))} previsto para ${fmtDate(t.due)}.`;
+    }
+    if (fx && f.fxall && f.fxall.checked && !ptOn){
       // o molde passa a valer daqui pra frente, e os meses seguintes já gerados acompanham (inclusive o dia)
       Object.assign(fx, { desc: t.desc, amount: t.amount, accountId: t.accountId, categoryId: t.categoryId || null, start: fx.start.slice(0, 8) + t.due.slice(8, 10) });
       if (t.splits) fx.splits = t.splits.map(p => ({ ...p })); else delete fx.splits;
@@ -2740,7 +2779,7 @@ function openEdit(id){
         if (fx.splits) z.splits = fx.splits.map(p => ({ ...p })); else delete z.splits; nf++;
       }
     }
-    save(); updateBadge(); render(); toast(nf ? `Alteração salva neste mês e nos ${nf} seguintes.` : 'Alteração salva.');
+    save(); updateBadge(); render(); toast(ptMsg || (nf ? `Alteração salva neste mês e nos ${nf} seguintes.` : 'Alteração salva.'));
   };
   dlg.showModal();
 }
