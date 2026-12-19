@@ -1569,6 +1569,9 @@ function flowOf(t){
   if (k === 'receita') return [t.amount, 0];
   return t.amount > 0 ? [t.amount, 0] : [0, -t.amount];
 }
+// categoria de receita com valor de saída (ou o contrário): costuma ser engano na hora de escolher
+const kindOff = (catId, amount) => { const k = (cat(catId) || {}).kind; return (k === 'receita' && amount < 0) || (k === 'despesa' && amount > 0); };
+const mismatchMsg = (catId, amount) => `A categoria "${catName(catId)}" é de ${amount < 0 ? 'RECEITA (entrada)' : 'DESPESA (saída)'}, mas este lançamento é ${amount < 0 ? 'uma SAÍDA' : 'uma ENTRADA'}.\n\nAssim ele ${amount < 0 ? 'diminui o que entrou' : 'diminui o que saiu'} no Resumo, em vez de contar como ${amount < 0 ? 'saída' : 'entrada'}.\n\nToque em Cancelar para trocar a categoria, ou OK para salvar assim mesmo.`;
 const countsAsExpense = t => !isNeutral(t) && ((cat(t.categoryId) || {}).kind === 'despesa' || (!t.categoryId && t.amount < 0));
 function txKey(desc, memo, amount){
   if (!isGeneric(desc)) return { key: keyOf(desc, amount), generic: false };
@@ -2489,6 +2492,8 @@ function openNew(){
         return;
       }
     }
+    { const chk = splits ? splits.map(p => [p.categoryId, p.amount]) : [[f.cat.value, sgn() * v]], bad = chk.find(([c, a]) => kindOff(c, a));
+      if (bad && !confirm(mismatchMsg(bad[0], bad[1]))) return; }
     saveManual({ kind: f.tipo.value, desc: f.desc.value.trim(), value: v, date: f.data.value, accountId: f.conta.value,
       categoryId: f.cat.value, splits, paid: f.sit.value === 'pago', rep: f.rep.value, n: Math.max(2, Math.min(360, +f.n.value || 2)), att: draft.att });
     dlg.close();
@@ -2612,6 +2617,8 @@ function openEdit(id){
     const ws = wantSplit; wantSplit = false;
     const desc = f.desc.value.trim(); if (!desc){ f.desc.focus(); return toast('Informe a descrição.'); }
     let cat = f.cat.value; if (cat === '__new') cat = '';
+    { const na = bank ? t.amount : round2(sgn() * Math.abs(num(f.valor.value)));
+      if (!(t.splits && !unsplit) && cat && na && kindOff(cat, na) && (cat !== t.categoryId || na !== t.amount) && !confirm(mismatchMsg(cat, na))) return; }
     if (!bank){
       const v = Math.abs(num(f.valor.value)); if (!v){ f.valor.focus(); return toast('Informe um valor.'); }
       if (!f.data.value) return toast('Informe a data.');
@@ -2915,6 +2922,12 @@ function vDrill(k){
   const sub = monthLabel(m) + (hasAreas() && UI.area !== 'tudo' ? ' · ' + AREAS[UI.area] : '');
   const nt = '<p class="muted">Transferências entre suas contas, pagamento de fatura e aplicações não entram, para não contar o mesmo dinheiro duas vezes.</p>';
   const fut = m > curMonth();
+  if (k === 'troca'){
+    const off = inM.filter(t => kindOff(t.categoryId, t.amount)).sort((a, b) => a.date.localeCompare(b.date));
+    return head('Categoria trocada', `${sub} · ${off.length} lançamento(s)`, money(off.reduce((a, t) => a + t.amount, 0)), 'neg')
+      + `<p class="muted">Cada um destes está numa categoria do tipo errado (por exemplo, <b>Rebanho (receita)</b> num gasto com gado). Toque no lançamento e escolha a categoria certa, na parte de <b>Despesas</b> para saídas ou de <b>Receitas</b> para entradas. Se for mesmo um estorno, pode deixar.</p>`
+      + table(off.map(t => row(t)).join(''), 'Nenhum lançamento com categoria trocada neste mês.');
+  }
   if (k === 'entrou') return head(fut ? 'Vai entrar (previsto)' : 'Entrou', `${sub} · ${ins.length} lançamento(s)`, money(rec), 'pos') + table(grouped(ins, t => flowOf(t)[0], 1), 'Nada entrou neste mês.') + nt;
   if (k === 'saiu') return head(fut ? 'Vai sair (previsto)' : 'Saiu', `${sub} · ${outs.length} lançamento(s)`, money(-desp), 'neg') + table(grouped(outs, t => flowOf(t)[1], -1), 'Nada saiu neste mês.') + nt;
   return head(fut ? 'Deve sobrar no mês (previsto)' : 'Sobrou no mês', `${sub} · entrou − saiu`, money(rec - desp), rec - desp < 0 ? 'neg' : 'pos')
@@ -2934,6 +2947,7 @@ function vResumo(){
   const inM = TP.filter(t => t.date.startsWith(m) && inArea(t));
   const [rec, desp] = totals(m), [pr, pd] = prevM ? totals(prevM) : [null, null];
   const pend = inM.filter(t => !t.categoryId);
+  const off = inM.filter(t => kindOff(t.categoryId, t.amount));
   const byGroup = mm => {
     const r = {};
     for (const t of TP) if (t.date.startsWith(mm) && countsAsExpense(t) && inArea(t)){
@@ -2977,6 +2991,7 @@ function vResumo(){
     </div>
     ${!S.prefs.plano ? `<div class="warn"><span><b>Plano de contas por centro de custo</b> pronto para aplicar: organiza as categorias em ${CC_NAMES.join(', ')}.</span><button class="btn small" data-act="goto" data-tab="cat">Ver e aplicar</button></div>` : ''}
     ${fut ? `<div class="warn"><span><b>Mês futuro:</b> os valores são o que está <b>previsto</b> (compromissos e recebimentos agendados). Toque em um card para ver e editar cada previsto.</span></div>` : ''}
+    ${off.length ? `<div class="warn"><span><b>${off.length} lançamento(s)</b> com a categoria trocada: ${off.some(t => t.amount < 0) ? 'categoria de <b>receita</b> com valor de <b>saída</b>' : ''}${off.some(t => t.amount < 0) && off.some(t => t.amount > 0) ? ' ou ' : ''}${off.some(t => t.amount > 0) ? 'categoria de <b>despesa</b> com valor de <b>entrada</b>' : ''}. Isso distorce os totais do mês.</span><button class="btn small" data-act="drill" data-k="troca">Ver e corrigir</button></div>` : ''}
     ${pend.length && !fut ? `<div class="warn"><span><b>${pend.length} lançamento(s)</b> deste mês ainda sem categoria (${money(pend.reduce((s, t) => s + t.amount, 0))}). O resumo fica mais preciso depois de classificar.</span><button class="btn small" data-act="goto" data-tab="pend" data-pm="${m}">Classificar agora</button></div>` : ''}
     <div class="kpis">
       <div class="kpi clk" data-act="drill" data-k="entrou" role="button" tabindex="0" title="Ver detalhes"><div class="l"><i style="background:var(--s1)"></i>${fut ? 'Vai entrar' : 'Entrou'}</div><div class="v num pos">${money(rec)}</div>${fut ? '<div class="delta">previsto</div>' : kdelta(rec, pr, true)}</div>
