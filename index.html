@@ -1700,7 +1700,7 @@ function importOFX(stmts, fname, R){
       S.transactions.push(tx); R.added++;
     }
     // primeira vez que o banco informa o saldo: fixa o ponto de partida para a conferência de saldo
-    if (acc.balance != null && acc.opening == null) acc.opening = round2(acc.balance - sumUpTo(accId, acc.balanceDate));
+    if (acc.balance != null && acc.opening == null) acc.opening = round2(acc.balance - sumBankUpTo(accId, acc.balanceDate));
   }
 }
 const round2 = v => Math.round(v * 100) / 100;
@@ -1752,6 +1752,8 @@ function fixBankDupes(){
   save();
   return n1 + n2;
 }
+// para conferir com o banco: sem os lançamentos feitos à mão que o extrato ainda não confirmou (eles aparecem à parte em Conciliação)
+function sumBankUpTo(accId, date){ let s = 0; for (const t of S.transactions) if (t.accountId === accId && t.date <= date && !(t.src === 'manual' && !t.ofxId)) s += t.amount; return round2(s); }
 function sumUpTo(accId, date){ let s = 0; for (const t of S.transactions) if (t.accountId === accId && t.date <= date) s += t.amount; return round2(s); }
 function lastStatement(accId){ let d = ''; for (const t of S.transactions) if (t.accountId === accId && (t.src === 'ofx' || t.ofxId) && t.date > d) d = t.date; return d; }
 
@@ -1968,16 +1970,22 @@ async function importFiles(files){
   if (!R.mf && pend > 0) UI.tab = 'pend';
   render();
   // resultado numa janela que só fecha no OK (o aviso rápido sumia antes de dar para ler), com o saldo de cada conta
+  const stOk = (R.pdf || []).some(st => st.ok && !st.isCC) && (R.pdf || []).every(st => st.ok);  // o extrato bateu dia a dia: a diferença só pode ser o ponto de partida
   const rows = [...(R.accs || [])].map(id => S.accounts[id]).filter(a => a && a.balance != null && a.opening != null).map(a => {
-    const app = round2(a.opening + sumUpTo(a.id, a.balanceDate)), diff = round2(a.balance - app), ok = Math.abs(diff) < 0.01;
-    return `<li class="${ok ? 'ok' : 'bad'}"><b>${esc(a.name)}</b> em ${fmtDate(a.balanceDate)}: banco ${money(a.balance)} · app ${money(app)} — ${ok ? '✓ confere' : '⚠ diferença de ' + money(diff)}</li>`;
+    const app = round2(a.opening + sumBankUpTo(a.id, a.balanceDate)), diff = round2(a.balance - app), ok = Math.abs(diff) < 0.01;
+    return `<li class="${ok ? 'ok' : 'bad'}"><b>${esc(a.name)}</b> em ${fmtDate(a.balanceDate)}: banco ${money(a.balance)} · app ${money(app)} — ${ok ? '✓ confere' : '⚠ diferença de ' + money(diff)}${!ok && stOk ? ` <button type="button" class="btn small" data-fixop="${esc(a.id)}">Ajustar o ponto de partida</button>` : ''}</li>`;
   });
   const dlg = $('#dlg');
   dlg.innerHTML = `<form method="dialog"><h2>Importação concluída</h2>
     <ul class="impres">${parts.map(x => `<li class="${/^⚠|Não consegui/.test(x) ? 'bad' : /^✓/.test(x) ? 'ok' : ''}">${esc(x)}</li>`).join('')}</ul>
     ${rows.length ? `<h3 style="margin:4px 0 0;font-size:13px">Saldo das contas</h3><ul class="impres">${rows.join('')}</ul>
-    ${rows.some(r => r.includes('class="bad"')) ? '<p class="muted" style="margin:0">Diferença costuma ser um período sem extrato importado ou um ponto de partida antigo. Veja em Conciliação.</p>' : ''}` : ''}
+    ${rows.some(r => r.includes('class="bad"')) ? (stOk ? '<p class="muted" style="margin:0">O extrato bate com o banco dia a dia, então a diferença vem do <b>ponto de partida</b> da conta (marcado quando o banco informou o saldo pela primeira vez). Costuma acontecer quando havia lançamentos feitos à mão que depois foram apagados ou corrigidos. Toque em <b>Ajustar o ponto de partida</b> para o app passar a bater com o banco.</p>' : '<p class="muted" style="margin:0">Diferença costuma ser um período sem extrato importado ou um ponto de partida antigo. Veja em Conciliação.</p>') : ''}` : ''}
     <div class="row" style="justify-content:flex-end"><button class="btn primary">OK</button></div></form>`;
+  dlg.querySelectorAll('[data-fixop]').forEach(b => b.onclick = () => {
+    const ac = S.accounts[b.dataset.fixop]; if (!ac) return;
+    ac.opening = round2(ac.balance - sumBankUpTo(ac.id, ac.balanceDate)); save(); render();
+    const li = b.closest('li'); li.className = 'ok'; li.innerHTML = `<b>${esc(ac.name)}</b>: ponto de partida ajustado — ✓ agora confere com o banco (${money(ac.balance)})`;
+  });
   if (dlg.open) dlg.close();
   dlg.showModal();
 }
@@ -2743,7 +2751,7 @@ function concData(){
   const accs = Object.values(S.accounts).map(a => {
     const last = lastStatement(a.id);
     let app = null, diff = null;
-    if (a.balance != null && a.opening != null){ app = round2(a.opening + sumUpTo(a.id, a.balanceDate)); diff = round2(a.balance - app); }
+    if (a.balance != null && a.opening != null){ app = round2(a.opening + sumBankUpTo(a.id, a.balanceDate)); diff = round2(a.balance - app); }
     return { a, last, app, diff };
   }).filter(x => x.last || x.a.balance != null);
   const lastBy = {}; accs.forEach(x => lastBy[x.a.id] = x.last);
@@ -4229,12 +4237,12 @@ main.addEventListener('click', e => {
     const v = num(prompt(`Saldo de hoje em "${ac.name}" (como aparece no app do banco). Use sinal de menos se estiver negativo:`, ac.balance != null ? String(ac.balance).replace('.', ',') : ''));
     if (isNaN(v)) return;
     ac.balance = v; ac.balanceDate = todayStr();
-    if (ac.opening == null) ac.opening = round2(v - sumUpTo(id, ac.balanceDate));
+    if (ac.opening == null) ac.opening = round2(v - sumBankUpTo(id, ac.balanceDate));
     save(); render();
   }
   else if (a === 'recal'){
     const ac = S.accounts[id]; if (!ac || !confirm(`Aceitar a diferença atual de "${ac.name}" e conferir a partir de agora?`)) return;
-    ac.opening = round2(ac.balance - sumUpTo(id, ac.balanceDate)); save(); render();
+    ac.opening = round2(ac.balance - sumBankUpTo(id, ac.balanceDate)); save(); render();
   }
   else if (a === 'catadd'){
     const name = $('#newcat').value.trim(), group = splitPath($('#newgroup').value).join(SEP); if (!name) return;
