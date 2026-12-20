@@ -571,7 +571,7 @@ mark{background:rgba(56,225,255,.3);color:#fff}
 .paper .pg-g td{font-weight:600;background:#f5f7fa}.paper .pg-s td:first-child{padding-left:20px;color:#475467}
 .paper .pg-t td{font-weight:700;border-top:2px solid #0e2a47;border-bottom:none}
 .paper .pbreak{margin-top:34px;padding-top:24px;border-top:1px dashed #c3cad5}
-.dup-l{padding:3px 0}.dup-l+.dup-l{border-top:1px dashed var(--border);margin-top:4px;padding-top:6px}.rep-ctl{gap:10px;flex-wrap:wrap;margin:0 0 6px}.rep-type{font-weight:600;min-width:230px}.paper .pk4{grid-template-columns:repeat(4,1fr)}@media(max-width:700px){.paper .pk4{grid-template-columns:1fr 1fr}}.rep-tip{margin:4px 0 10px;font-size:12px}
+.dup-l{padding:3px 0}.dup-l+.dup-l{border-top:1px dashed var(--border);margin-top:4px;padding-top:6px}.rep-ctl{gap:10px;flex-wrap:wrap;margin:0 0 6px}.rep-type{font-weight:600;min-width:230px}.paper .pk4{grid-template-columns:repeat(4,1fr)}@media(max-width:700px){.paper .pk4{grid-template-columns:1fr 1fr}}.rep-tip{margin:4px 0 10px;font-size:12px}.rf-box{display:grid;gap:12px;padding:14px 16px;margin:0 0 8px}.rf-row{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-end}.rf-row label{display:grid;gap:4px;font-size:12px;color:var(--text-2)}.rf-row label input,.rf-row label select{font-size:14px}.rf-l{display:block;font-size:12px;color:var(--text-2);margin-bottom:4px}.rf-seg{margin-left:0}.rf-q{flex:1 1 200px}.rf-chk{display:flex!important;flex-direction:row;align-items:center;gap:6px;font-size:14px!important;color:inherit!important}.rf-chk input{width:auto}.rf-pick{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rf-pick.on{border-color:var(--accent,#38e1ff)}.rf-dlg{display:grid;gap:10px;width:min(560px,92vw)}.rf-list{max-height:min(55vh,460px);overflow:auto;display:grid;gap:10px;border:1px solid var(--border);border-radius:10px;padding:8px 10px}.rf-gh,.rf-it{display:flex!important;flex-direction:row!important;align-items:center;gap:8px;padding:5px 2px;cursor:pointer}.rf-it{padding-left:22px}.rf-gh input,.rf-it input{width:auto;margin:0}.rf-it[hidden],.rf-g[hidden]{display:none!important}.rf-row input[type=date]{background:rgba(4,10,22,.85);border:1px solid rgba(56,225,255,.24);color:#eaf6ff;border-radius:9px;padding:7px 10px}dialog label.rf-gh,dialog label.rf-it{font-family:var(--font-ui);font-size:15px;letter-spacing:normal;text-transform:none;color:var(--text,#eaf6ff)}dialog label.rf-gh b{font-weight:700}@media(max-width:700px){.rf-row>div,.rf-row>label{flex:1 1 100%}.rf-pick{max-width:none;width:100%;text-align:left}.rf-seg{display:flex;width:100%}.rf-seg button{flex:1}}
 @media(max-width:600px){.paper .hm{display:none}}@media(max-width:700px){.paper{padding:20px 14px;font-size:12px;overflow-x:auto}.paper .pk{grid-template-columns:1fr}.paper .pt{font-size:11.5px}}
 @page{size:A4;margin:12mm}
 @media print{
@@ -3688,7 +3688,145 @@ function repCommit(nMeses){
     ${late.length ? `<h2>Vencidos sem confirmação</h2><table class="pt">${late.map(line).join('')}</table>` : ''}
     <p class="pm pf">Tudo o que está agendado como previsto: fixas mensais, parcelas e lançamentos futuros. Some quando o extrato do banco confirma.</p></div>`;
 }
-const REP_TYPES = [['mes', 'Fechamento do mês'], ['cc', 'Por centro de custo'], ['orc', 'Orçamento: planejado × realizado'], ['ano', 'Fechamento do ano'], ['ext', 'Extrato de uma conta'], ['comp', 'Compromissos dos próximos meses']];
+// --- lançamentos com filtro: período livre (ou todo o período), categorias, contas, situação, descrição ---
+const RF_PER = [['mes', 'Este mês'], ['mesant', 'Mês passado'], ['ano', 'Este ano'], ['anoant', 'Ano passado'], ['12m', 'Últimos 12 meses'], ['tudo', 'Todo o período'], ['pers', 'Escolher datas']];
+function rfRange(per, f){
+  const tdy = todayStr(), cm = curMonth(), y = +tdy.slice(0, 4), endOf = m => addDays(addMonths(m + '-01', 1), -1);
+  if (per === 'mes') return [cm + '-01', endOf(cm)];
+  if (per === 'mesant'){ const m = addMonths(cm + '-01', -1).slice(0, 7); return [m + '-01', endOf(m)]; }
+  if (per === 'ano') return [y + '-01-01', y + '-12-31'];
+  if (per === 'anoant') return [(y - 1) + '-01-01', (y - 1) + '-12-31'];
+  if (per === '12m') return [addDays(addMonths(tdy, -12), 1), tdy];
+  if (per === 'tudo'){
+    const ds = S.transactions.map(t => t.date).concat(S.scheduled.map(x => x.due)).filter(Boolean).sort();
+    return [ds[0] || tdy, ds[ds.length - 1] || tdy];
+  }
+  return [f.from || cm + '-01', f.to || endOf(cm)];
+}
+function rfInit(){
+  const R = UI.rep;
+  if (!R.f){ let sv = null; try { sv = JSON.parse(localStorage.getItem('mc.repf') || 'null'); } catch (e) {}
+    R.f = Object.assign({ per: 'mes', tipo: 'desp', cats: [], accs: [], sit: 'todas', q: '', grp: 'cat', ord: 'data', det: true }, sv || {}); }
+  const f = R.f;
+  if (f.per !== 'pers'){ [f.from, f.to] = rfRange(f.per, f); }
+  return f;
+}
+const rfSave = () => { try { localStorage.setItem('mc.repf', JSON.stringify(UI.rep.f)); } catch (e) {} };
+// categorias que aparecem no filtro conforme o tipo
+const rfCatOk = (c, tipo) => c.kind !== 'neutro' && (tipo === 'ambos' || (tipo === 'desp' ? c.kind !== 'receita' : c.kind !== 'despesa'));
+function rfRows(f){
+  const cats = f.cats.length ? new Set(f.cats) : null, accs = f.accs.length ? new Set(f.accs) : null;
+  const words = plain(f.q).split(' ').filter(Boolean);
+  const src = (f.sit !== 'prev' ? allParts() : []).concat(f.sit !== 'efet' ? S.scheduled.filter(x => x.due).flatMap(x => parts({ ...x, date: x.due, prev: true })) : []);
+  const out = [];
+  for (const t of src){
+    if (t.date < f.from || t.date > f.to) continue;
+    if (accs && !accs.has(t.accountId)) continue;
+    if (cats && !cats.has(t.categoryId || '__none')) continue;
+    const [a, b] = flowOf(t); if (!a && !b) continue;
+    const v = f.tipo === 'desp' ? b : f.tipo === 'rec' ? a : a - b;
+    if (f.tipo === 'desp' && !b) continue;
+    if (f.tipo === 'rec' && !a) continue;
+    if (words.length){ const tx = plain((t.desc || '') + ' ' + (t.memo || '')); if (!words.every(w => tx.includes(w))) continue; }
+    out.push({ t, v: round2(v), a, b });
+  }
+  const ord = { data: (x, y) => x.t.date.localeCompare(y.t.date), 'data-': (x, y) => y.t.date.localeCompare(x.t.date), maior: (x, y) => Math.abs(y.v) - Math.abs(x.v), menor: (x, y) => Math.abs(x.v) - Math.abs(y.v) }[f.ord] || ((x, y) => x.t.date.localeCompare(y.t.date));
+  return out.sort(ord);
+}
+function rfGroupKey(f, t){
+  if (f.grp === 'mes') return t.date.slice(0, 7);
+  if (f.grp === 'sub') return t.categoryId ? catName(t.categoryId) : 'A classificar';
+  return t.categoryId ? groupName(t.categoryId) : 'A classificar';
+}
+const rfGroupLbl = (f, k) => f.grp === 'mes' ? monthLabel(k) : k;
+function rfSummary(f){
+  const tl = { desp: 'Despesas', rec: 'Receitas', ambos: 'Despesas e receitas' }[f.tipo];
+  const cats = f.cats.length ? (f.cats.length <= 4 ? f.cats.map(id => id === '__none' ? 'A classificar' : shortCat(id)).join(', ') : f.cats.length + ' categorias') : 'todas as categorias';
+  const accs = f.accs.length ? f.accs.map(accName).join(', ') : 'todas as contas';
+  const sit = { todas: 'efetivadas e previstas', efet: 'só efetivadas', prev: 'só previstas' }[f.sit];
+  return { tl, line: `${fmtDate(f.from)} a ${fmtDate(f.to)} · ${esc(cats)} · ${esc(accs)} · ${sit}${f.q ? ' · descrição contém “' + esc(f.q) + '”' : ''}` };
+}
+function repFilter(){
+  const f = rfInit(), rows = rfRows(f), { tl, line } = rfSummary(f);
+  const tot = round2(rows.reduce((s, r) => s + r.v, 0)), ent = rows.reduce((s, r) => s + r.a, 0), sai = rows.reduce((s, r) => s + r.b, 0);
+  const nM = Math.max(1, (+f.to.slice(0, 4) - +f.from.slice(0, 4)) * 12 + (+f.to.slice(5, 7) - +f.from.slice(5, 7)) + 1);
+  const kp = f.tipo === 'ambos'
+    ? `<div class="pk pk4"><div><span>Entrou</span><b class="ppos">${money(ent)}</b></div><div><span>Saiu</span><b class="pneg">${money(sai)}</b></div><div><span>Saldo</span><b class="${ent - sai < 0 ? 'pneg' : 'ppos'}">${money(ent - sai)}</b></div><div><span>Lançamentos</span><b>${rows.length}</b></div></div>`
+    : `<div class="pk"><div><span>Total de ${tl.toLowerCase()}</span><b class="${f.tipo === 'desp' ? 'pneg' : 'ppos'}">${money(tot)}</b></div><div><span>Lançamentos</span><b>${rows.length}</b></div><div><span>${nM > 1 ? 'Média por mês' : 'Média por lançamento'}</span><b>${money(nM > 1 ? tot / nM : rows.length ? tot / rows.length : 0)}</b>${nM > 1 ? `<div class="pm">em ${nM} meses</div>` : ''}</div></div>`;
+  const cell = r => `<tr><td>${fmtDate(r.t.date)}</td><td>${esc((r.t.desc || '').slice(0, 52))}${r.t.prev ? ' <span class="pm">(previsto)</span>' : ''}</td><td class="pm">${esc(r.t.categoryId ? shortCat(r.t.categoryId) : 'a classificar')}</td><td class="pm hm">${esc(accName(r.t.accountId))}</td><td class="r ${f.tipo === 'ambos' ? (r.v < 0 ? 'pneg' : 'ppos') : ''}">${money(r.v)}</td></tr>`;
+  const thead = '<tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="hm">Conta</th><th class="r">Valor</th></tr>';
+  const MAX = 3000, cut = rows.length > MAX;
+  let body = '';
+  if (!rows.length) body = '<p class="pm">Nenhum lançamento com esses filtros.</p>';
+  else if (f.grp === 'none'){
+    body = f.det ? `<h2>Lançamentos (${rows.length})</h2><table class="pt">${thead}${rows.slice(0, MAX).map(cell).join('')}<tr class="pg-t"><td colspan="4">Total</td><td class="r">${money(tot)}</td></tr></table>` : '';
+  } else {
+    const G = new Map();
+    for (const r of rows){ const k = rfGroupKey(f, r.t); const g = G.get(k) || { v: 0, n: 0, rows: [] }; g.v += r.v; g.n++; g.rows.push(r); G.set(k, g); }
+    const ks = [...G.keys()].sort(f.grp === 'mes' ? (x, y) => x.localeCompare(y) : (x, y) => Math.abs(G.get(y).v) - Math.abs(G.get(x).v));
+    body = `<h2>Por ${f.grp === 'mes' ? 'mês' : f.grp === 'sub' ? 'categoria' : 'grupo'}</h2><table class="pt"><tr><th>${f.grp === 'mes' ? 'Mês' : f.grp === 'sub' ? 'Categoria' : 'Grupo'}</th><th class="r">Qtd.</th><th class="r">Valor</th><th class="r">%</th></tr>`
+      + ks.map(k => `<tr><td>${esc(rfGroupLbl(f, k))}</td><td class="r pm">${G.get(k).n}</td><td class="r">${money(G.get(k).v)}</td><td class="r pm">${pct(Math.abs(G.get(k).v), Math.abs(f.tipo === 'ambos' ? ent + sai : tot))}</td></tr>`).join('')
+      + `<tr class="pg-t"><td>Total</td><td class="r">${rows.length}</td><td class="r">${money(tot)}</td><td></td></tr></table>`;
+    if (f.det){
+      let left = MAX;
+      body += `<h2>Lançamentos (${rows.length})</h2><table class="pt">${thead}` + ks.map(k => {
+        const g = G.get(k), rs = g.rows.slice(0, Math.max(0, left)); left -= rs.length;
+        return rs.length ? `<tr class="pg-g"><td colspan="4">${esc(rfGroupLbl(f, k))} <span class="pm">· ${g.n}</span></td><td class="r">${money(g.v)}</td></tr>` + rs.map(cell).join('') : '';
+      }).join('') + `<tr class="pg-t"><td colspan="4">Total</td><td class="r">${money(tot)}</td></tr></table>`;
+    }
+  }
+  return `<div class="paper">${repHead(tl, line)}${kp}${body}
+    ${cut && f.det ? `<p class="pm">Mostrando os primeiros ${MAX} de ${rows.length} lançamentos. Os totais consideram todos. Para ver o resto, diminua o período ou escolha categorias.</p>` : ''}
+    <p class="pm pf">Transferências entre as suas contas, pagamento de fatura e aplicações não entram. Lançamentos rateados aparecem uma vez por categoria, com o valor de cada parte.${f.sit !== 'efet' ? ' Previstos são compromissos e recebimentos agendados que o banco ainda não confirmou.' : ''}</p></div>`;
+}
+function rfControls(){
+  const f = rfInit(), seg = (act, cur, opts) => `<div class="segb rf-seg">${opts.map(([k, l]) => `<button data-act="${act}" data-k="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const catLbl = !f.cats.length ? 'Todas' : f.cats.length === 1 ? (f.cats[0] === '__none' ? 'A classificar' : shortCat(f.cats[0])) : f.cats.length + ' escolhidas';
+  const accLbl = !f.accs.length ? 'Todas' : f.accs.length === 1 ? accName(f.accs[0]) : f.accs.length + ' escolhidas';
+  return `<div class="card rf-box no-print">
+    <div class="rf-row"><label>Período<select data-act="rfper">${RF_PER.map(([k, l]) => `<option value="${k}"${f.per === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>De<input type="date" data-act="rffrom" value="${f.from}"></label><label>Até<input type="date" data-act="rfto" value="${f.to}"></label></div>
+    <div class="rf-row"><div><span class="rf-l">Tipo</span>${seg('rftipo', f.tipo, [['desp', 'Despesas'], ['rec', 'Receitas'], ['ambos', 'Ambos']])}</div>
+      <div><span class="rf-l">Situação</span>${seg('rfsit', f.sit, [['todas', 'Todas'], ['efet', 'Efetivadas'], ['prev', 'Previstas']])}</div></div>
+    <div class="rf-row"><div><span class="rf-l">Categorias</span><button class="btn rf-pick${f.cats.length ? ' on' : ''}" data-act="rfcats">🏷 ${esc(catLbl)}</button></div>
+      <div><span class="rf-l">Contas</span><button class="btn rf-pick${f.accs.length ? ' on' : ''}" data-act="rfaccs">🏦 ${esc(accLbl)}</button></div>
+      <label class="rf-q">Descrição contém<input type="search" data-act="rfq" value="${esc(f.q)}" placeholder="Ex.: posto, Felipe…" enterkeyhint="search"></label></div>
+    <div class="rf-row"><div><span class="rf-l">Agrupar por</span>${seg('rfgrp', f.grp, [['none', 'Nenhum'], ['cat', 'Grupo'], ['sub', 'Categoria'], ['mes', 'Mês']])}</div>
+      <label>Ordenar<select data-act="rford">${[['data', 'Data (mais antiga primeiro)'], ['data-', 'Data (mais recente primeiro)'], ['maior', 'Maior valor primeiro'], ['menor', 'Menor valor primeiro']].map(([k, l]) => `<option value="${k}"${f.ord === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="rf-chk"><input type="checkbox" data-act="rfdet"${f.det ? ' checked' : ''}> Listar os lançamentos</label>
+      ${f.cats.length || f.accs.length || f.q || f.sit !== 'todas' ? '<button class="link" data-act="rfclear">Limpar filtros</button>' : ''}</div>
+  </div>`;
+}
+// janela para marcar categorias ou contas do filtro
+function rfPicker(kind){
+  const f = UI.rep.f, dlg = $('#dlg'), sel = new Set(kind === 'cat' ? f.cats : f.accs);
+  let items;
+  if (kind === 'cat'){
+    const by = {};
+    for (const c of S.categories) if (rfCatOk(c, f.tipo)) (by[reportGroup(c)] ||= []).push(c);
+    items = Object.keys(by).sort((a, b) => a.localeCompare(b, 'pt')).map(g => ({ g, list: by[g].map(c => ({ id: c.id, l: catLeaf(c.id, g) })).sort((a, b) => a.l.localeCompare(b.l, 'pt')) }));
+    items.push({ g: 'Sem categoria', list: [{ id: '__none', l: 'A classificar' }] });
+  } else items = [{ g: 'Contas', list: Object.values(S.accounts).filter(a => S.transactions.some(t => t.accountId === a.id) || S.scheduled.some(x => x.accountId === a.id)).sort((x, y) => x.name.localeCompare(y.name, 'pt')).map(a => ({ id: a.id, l: a.name })) }];
+  dlg.innerHTML = `<form id="frf" class="rf-dlg"><h2>${kind === 'cat' ? 'Categorias do relatório' : 'Contas do relatório'}</h2>
+    <p class="muted" style="margin:0">Nada marcado = ${kind === 'cat' ? 'todas as categorias' : 'todas as contas'}.</p>
+    ${kind === 'cat' ? '<input type="search" class="rf-find" placeholder="Procurar categoria…">' : ''}
+    <div class="rf-list">${items.map((G, gi) => `<div class="rf-g" data-gi="${gi}">${items.length > 1 ? `<label class="rf-gh"><input type="checkbox" data-gall="${gi}"> <b>${esc(G.g)}</b></label>` : ''}
+      ${G.list.map(x => `<label class="rf-it" data-txt="${esc(plain(G.g + ' ' + x.l))}"><input type="checkbox" value="${esc(x.id)}"${sel.has(x.id) ? ' checked' : ''}> ${esc(x.l)}</label>`).join('')}</div>`).join('')}</div>
+    <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><button type="button" class="btn" data-x="none">Desmarcar tudo</button>
+      <span class="row" style="gap:8px"><button type="button" class="btn" data-x="cancel">Cancelar</button><button class="btn primary">Aplicar</button></span></div></form>`;
+  const fm = dlg.querySelector('form');
+  const syncG = () => fm.querySelectorAll('[data-gall]').forEach(h => { const bs = [...fm.querySelectorAll(`.rf-g[data-gi="${h.dataset.gall}"] .rf-it input`)]; h.checked = bs.length && bs.every(b => b.checked); h.indeterminate = !h.checked && bs.some(b => b.checked); });
+  fm.addEventListener('change', e => { const g = e.target.dataset.gall; if (g != null) fm.querySelectorAll(`.rf-g[data-gi="${g}"] .rf-it input`).forEach(b => { if (!b.closest('.rf-it').hidden) b.checked = e.target.checked; }); syncG(); });
+  const find = fm.querySelector('.rf-find');
+  if (find) find.addEventListener('input', () => { const w = plain(find.value).split(' ').filter(Boolean);
+    fm.querySelectorAll('.rf-g').forEach(G => { let any = false; G.querySelectorAll('.rf-it').forEach(it => { const ok = w.every(x => it.dataset.txt.includes(x)); it.hidden = !ok; any ||= ok; }); G.hidden = !any; }); });
+  fm.querySelector('[data-x=none]').onclick = () => { fm.querySelectorAll('input[type=checkbox]').forEach(b => { b.checked = false; b.indeterminate = false; }); };
+  fm.querySelector('[data-x=cancel]').onclick = () => dlg.close();
+  fm.onsubmit = e => { e.preventDefault(); const ids = [...fm.querySelectorAll('.rf-it input:checked')].map(b => b.value);
+    if (kind === 'cat') f.cats = ids; else f.accs = ids; rfSave(); dlg.close(); const y0 = scrollY; render(); scrollTo(0, y0); };
+  syncG(); dlg.showModal();
+}
+const REP_TYPES = [['mes', 'Fechamento do mês'], ['filt', 'Lançamentos com filtro (período, categoria, conta)'], ['cc', 'Por centro de custo'], ['orc', 'Orçamento: planejado × realizado'], ['ano', 'Fechamento do ano'], ['ext', 'Extrato de uma conta'], ['comp', 'Compromissos dos próximos meses']];
 function printReport(){
   const src = document.querySelector('#main .paper'); if (!src) return;
   let pa = document.getElementById('printarea');
@@ -3696,7 +3834,7 @@ function printReport(){
   pa.innerHTML = ''; pa.appendChild(src.cloneNode(true));
   const t0 = document.title, R = UI.rep || {};
   const nm = { mes: 'Fechamento ' + R.m + (R.area ? ' ' + AREAS[R.area] : ''), cc: 'Centro de custo ' + (R.per === 'ano' ? R.m.slice(0, 4) : R.m), orc: 'Orcamento ' + R.m.slice(0, 4),
-    ano: 'Fechamento do ano ' + R.m.slice(0, 4) + (R.area ? ' ' + AREAS[R.area] : ''), ext: 'Extrato ' + accName(R.acc) + ' ' + R.m, comp: 'Compromissos ' + curMonth() + ' (' + R.n + ' meses)' }[R.k] || 'Relatorio';
+    ano: 'Fechamento do ano ' + R.m.slice(0, 4) + (R.area ? ' ' + AREAS[R.area] : ''), ext: 'Extrato ' + accName(R.acc) + ' ' + R.m, filt: R.f ? 'Lancamentos ' + R.f.from + ' a ' + R.f.to : 'Lancamentos', comp: 'Compromissos ' + curMonth() + ' (' + R.n + ' meses)' }[R.k] || 'Relatorio';
   document.title = nm.replace(/[\/:]/g, '-');  // vira o nome do PDF
   document.body.classList.add('print-mode');
   // no iPhone a impressão não bloqueia a página: a cópia fica guardada (escondida fora da impressão) e só o título volta
@@ -3722,13 +3860,14 @@ function vReport(){
       <select data-act="reptype" class="rep-type">${REP_TYPES.map(([k, l]) => `<option value="${k}"${R.k === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
       ${R.k === 'cc' ? `<div class="segb">${[['mes', 'Mês'], ['ano', 'Ano']].map(([k, l]) => `<button data-act="repper" data-k="${k}" class="${R.per === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
       ${R.k === 'ext' ? `<select data-act="repacc">${accs.map(a => `<option value="${esc(a.id)}"${a.id === R.acc ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : ''}
-      ${R.k === 'comp' ? `<select data-act="repn">${[3, 6, 12].map(n => `<option value="${n}"${+R.n === n ? ' selected' : ''}>próximos ${n} meses</option>`).join('')}</select>`
+      ${R.k === 'filt' ? '' : R.k === 'comp' ? `<select data-act="repn">${[3, 6, 12].map(n => `<option value="${n}"${+R.n === n ? ' selected' : ''}>próximos ${n} meses</option>`).join('')}</select>`
         : (R.k === 'cc' && R.per === 'ano') || R.k === 'orc' || R.k === 'ano' ? `<select data-act="repy">${yrsX.map(y => `<option value="${y}"${y === R.m.slice(0, 4) ? ' selected' : ''}>${y}</option>`).join('')}</select>`
         : `<select data-act="repm">${(R.k === 'ext' ? accMs : ms).map(x => `<option value="${x}"${x === R.m ? ' selected' : ''}>${monthLong(x)}</option>`).join('')}</select>`}
       ${(R.k === 'mes' || R.k === 'ano') && hasAreas() ? `<select data-act="repa"><option value="">Todas as áreas</option>${Object.entries(AREAS).map(([k, l]) => `<option value="${k}"${R.area === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>` : ''}
     </div>
+    ${R.k === 'filt' ? rfControls() : ''}
     <p class="muted no-print rep-tip">No iPhone: toque em Imprimir, depois em Compartilhar (ou abra os dedos sobre a prévia) e escolha Salvar em Arquivos. No computador: escolha "Salvar como PDF" no destino.</p>`;
-  const body = R.k === 'mes' ? repMonth(R.m, R.area || null) : R.k === 'cc' ? repCC(R.per, R.m) : R.k === 'orc' ? repBudget(R.m.slice(0, 4))
+  const body = R.k === 'filt' ? repFilter() : R.k === 'mes' ? repMonth(R.m, R.area || null) : R.k === 'cc' ? repCC(R.per, R.m) : R.k === 'orc' ? repBudget(R.m.slice(0, 4))
     : R.k === 'ano' ? repYear(R.m.slice(0, 4), R.area || null) : R.k === 'ext' ? repAccount(R.acc, R.m) : repCommit(+R.n);
   return ctl + `<div class="paper-wrap">${body}</div>`;
 }
@@ -4335,6 +4474,15 @@ main.addEventListener('click', e => {
   else if (a === 'repk'){ UI.rep.k = b.dataset.k; render(); }
   else if (a === 'repper'){ UI.rep.per = b.dataset.k; render(); }
   else if (a === 'repprint') printReport();
+  else if (a === 'rftipo' || a === 'rfsit' || a === 'rfgrp'){
+    const f = UI.rep.f, k = b.dataset.k;
+    if (a === 'rftipo' && f.tipo !== k){ f.tipo = k; f.cats = f.cats.filter(id => id === '__none' || (cat(id) && rfCatOk(cat(id), k))); }
+    else if (a === 'rfsit') f.sit = k; else if (a === 'rfgrp') f.grp = k;
+    rfSave(); const y0 = scrollY; render(); scrollTo(0, y0);
+  }
+  else if (a === 'rfcats') rfPicker('cat');
+  else if (a === 'rfaccs') rfPicker('acc');
+  else if (a === 'rfclear'){ Object.assign(UI.rep.f, { cats: [], accs: [], q: '', sit: 'todas' }); rfSave(); const y0 = scrollY; render(); scrollTo(0, y0); }
   else if (a === 'planfix' || a === 'planfixall'){
     const list = a === 'planfix' ? [UI.planCands[+b.dataset.i]] : UI.planCands;
     if (a === 'planfixall' && !confirm(`Criar ${list.length} fixas mensais a partir de janeiro de ${planYear()}? Cada uma vira previsto todo mês; dá para ajustar ou parar tocando em qualquer mês dela.`)) return;
@@ -4498,6 +4646,15 @@ main.addEventListener('change', e => {
   else if (a === 'repn'){ UI.rep.n = +v; render(); }
   else if (a === 'repy'){ const ms = months().filter(x => x.startsWith(v)).sort(); UI.rep.m = ms.filter(x => x <= curMonth()).pop() || ms[0] || v + '-01'; render(); }
   else if (a === 'repa'){ UI.rep.area = v; render(); }
+  else if (a.startsWith('rf') && UI.rep && UI.rep.f){
+    const f = UI.rep.f;
+    if (a === 'rfper'){ f.per = v; if (v !== 'pers') [f.from, f.to] = rfRange(v, f); }
+    else if (a === 'rffrom' || a === 'rfto'){ if (!v) return; f.per = 'pers'; f[a === 'rffrom' ? 'from' : 'to'] = v; if (f.from > f.to){ if (a === 'rffrom') f.to = v; else f.from = v; } }
+    else if (a === 'rfq') f.q = v.trim();
+    else if (a === 'rford') f.ord = v;
+    else if (a === 'rfdet') f.det = el.checked;
+    rfSave(); const y0 = scrollY; render(); scrollTo(0, y0);
+  }
   else if (a === 'pmonth'){ UI.pm = v; render(); scrollTo(0, 0); }
   else if (a === 'gcat' && v) assignGroup(el.dataset.key, v);
   else if (a === 'tcat' && v){ setTxCat(el.dataset.id, v, false); render(); }
