@@ -573,6 +573,18 @@ mark{background:rgba(56,225,255,.3);color:#fff}
 .paper .pbreak{margin-top:34px;padding-top:24px;border-top:1px dashed #c3cad5}
 .dup-l{padding:3px 0}.dup-l+.dup-l{border-top:1px dashed var(--border);margin-top:4px;padding-top:6px}.rep-ctl{gap:10px;flex-wrap:wrap;margin:0 0 6px}.rep-type{font-weight:600;min-width:230px}.paper .pk4{grid-template-columns:repeat(4,1fr)}@media(max-width:700px){.paper .pk4{grid-template-columns:1fr 1fr}}.rep-tip{margin:4px 0 10px;font-size:12px}.fo-find{display:grid;gap:8px}.fo-find .acbox{margin:0}.fo-chips{display:flex;flex-wrap:wrap;gap:6px}.fo-chips .chip{display:inline-flex;align-items:center;gap:6px;cursor:default}.fo-chips .chip button{background:none;border:0;color:inherit;padding:0 2px;cursor:pointer;font:inherit;min-height:0}.paper .fo-n{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;text-align:left;cursor:pointer;text-decoration:underline dotted #9aa7b8;text-underline-offset:3px;min-height:0;box-shadow:none}.paper .fo-out td{color:#8a94a3}.paper .link{min-height:0}.rf-box{display:grid;gap:12px;padding:14px 16px;margin:0 0 8px}.rf-row{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-end}.rf-row label{display:grid;gap:4px;font-size:12px;color:var(--text-2)}.rf-row label input,.rf-row label select{font-size:14px}.rf-l{display:block;font-size:12px;color:var(--text-2);margin-bottom:4px}.rf-seg{margin-left:0}.rf-q{flex:1 1 200px}.rf-chk{display:flex!important;flex-direction:row;align-items:center;gap:6px;font-size:14px!important;color:inherit!important}.rf-chk input{width:auto}.rf-pick{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rf-pick.on{border-color:var(--accent,#38e1ff)}.rf-dlg{display:grid;gap:10px;width:min(560px,92vw)}.rf-list{max-height:min(55vh,460px);overflow:auto;display:grid;gap:10px;border:1px solid var(--border);border-radius:10px;padding:8px 10px}.rf-gh,.rf-it{display:flex!important;flex-direction:row!important;align-items:center;gap:8px;padding:5px 2px;cursor:pointer}.rf-it{padding-left:22px}.rf-gh input,.rf-it input{width:auto;margin:0}.rf-it[hidden],.rf-g[hidden]{display:none!important}.rf-row input[type=date]{background:rgba(4,10,22,.85);border:1px solid rgba(56,225,255,.24);color:#eaf6ff;border-radius:9px;padding:7px 10px}dialog label.rf-gh,dialog label.rf-it{font-family:var(--font-ui);font-size:15px;letter-spacing:normal;text-transform:none;color:var(--text,#eaf6ff)}dialog label.rf-gh b{font-weight:700}@media(max-width:700px){.rf-row>div,.rf-row>label{flex:1 1 100%}.rf-pick{max-width:none;width:100%;text-align:left}.rf-seg{display:flex;width:100%}.rf-seg button{flex:1}}
 @media(max-width:600px){.paper .hm{display:none}}@media(max-width:700px){.paper{padding:20px 14px;font-size:12px;overflow-x:auto}.paper .pk{grid-template-columns:1fr}.paper .pt{font-size:11.5px}}
+@media screen{
+#main .paper{background:rgba(5,12,26,.82);color:#dbe8f7;border:1px solid rgba(56,225,255,.22);border-radius:16px;box-shadow:inset 0 0 60px rgba(56,225,255,.04),0 0 24px rgba(56,225,255,.06);font-family:var(--font-ui,inherit)}
+#main .paper h1{color:#eaf6ff}#main .paper h2{color:#7ff0ff;border-bottom:1px solid rgba(56,225,255,.35)}
+#main .paper .ph{border-bottom-color:rgba(56,225,255,.16)}#main .paper .pm{color:#8aa0bf}#main .paper .pbreak{border-top-color:rgba(56,225,255,.2)}
+#main .paper .pk>div{background:rgba(3,10,22,.55);border-color:rgba(56,225,255,.16);border-radius:12px}#main .paper .pk span{color:#8aa0bf}
+#main .paper .ppos{color:#34d399}#main .paper .pneg{color:#fb7185}
+#main .paper .pt th{color:#8aa0bf;border-bottom-color:rgba(56,225,255,.2)}#main .paper .pt td{color:#dbe8f7;border-bottom-color:rgba(255,255,255,.06)}
+#main .paper .pt td.ppos{color:#34d399}#main .paper .pt td.pneg{color:#fb7185}
+#main .paper .pg-g td{background:rgba(56,225,255,.07);color:#eaf6ff}#main .paper .pg-s td:first-child{color:#b9cbe3}#main .paper .pg-t td{border-top:1px solid rgba(56,225,255,.45);color:#eaf6ff}
+#main .paper .erow{cursor:pointer}#main .paper .erow:hover>td,#main .paper .erow:active>td{background:rgba(56,225,255,.1)}
+#main .paper .fo-n{text-decoration-color:rgba(127,240,255,.5)}#main .paper .fo-out td{color:#6b7f9c}
+}
 @page{size:A4;margin:12mm}
 @media print{
   :root,html{color-scheme:light!important}
@@ -580,6 +592,7 @@ mark{background:rgba(56,225,255,.3);color:#fff}
   body::before,body::after,html::before,html::after{display:none!important}
   body.print-mode>*:not(#printarea){display:none!important}
   #printarea{display:block!important}
+  #printarea .no-print{display:none!important}
   .paper{max-width:none;width:100%;padding:0;box-shadow:none;border-radius:0}
   .paper .pbreak{break-before:page;border-top:none;margin-top:0;padding-top:0}
   .paper h2{break-after:avoid}.paper tr{break-inside:avoid}
@@ -3665,7 +3678,7 @@ function repAccount(accId, m){
   const list = S.transactions.filter(t => t.accountId === accId && t.date >= first && t.date <= last).sort((x, y) => x.date.localeCompare(y.date) || (x.id < y.id ? -1 : 1));
   const ini = balAt(prevEnd), ent = list.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0), sai = -list.filter(t => t.amount < 0).reduce((s, t) => s + t.amount, 0);
   let run = ini;
-  const rows = list.map(t => { run = round2(run + t.amount); return `<tr><td>${fmtDate(t.date)}</td><td>${esc((t.desc || '').slice(0, 52))}</td><td class="pm">${esc(t.splits && t.splits.length > 1 ? 'rateado' : t.categoryId ? shortCat(t.categoryId) : 'a classificar')}</td><td class="r ${t.amount < 0 ? 'pneg' : 'ppos'}">${money(t.amount)}</td><td class="r">${money(run)}</td></tr>`; }).join('');
+  const rows = list.map(t => { run = round2(run + t.amount); return `<tr class="erow" data-act="edit" data-id="${esc(t.id)}"><td>${fmtDate(t.date)}</td><td>${esc((t.desc || '').slice(0, 52))}</td><td class="pm">${esc(t.splits && t.splits.length > 1 ? 'rateado' : t.categoryId ? shortCat(t.categoryId) : 'a classificar')}</td><td class="r ${t.amount < 0 ? 'pneg' : 'ppos'}">${money(t.amount)}</td><td class="r">${money(run)}</td></tr>`; }).join('');
   return `<div class="paper">${repHead('Extrato · ' + esc(a.name), monthLong(m))}
     <div class="pk pk4"><div><span>Saldo anterior</span><b>${money(ini)}</b><div class="pm">em ${fmtDate(prevEnd)}</div></div><div><span>Entradas</span><b class="ppos">${money(ent)}</b></div><div><span>Saídas</span><b class="pneg">${money(sai)}</b></div><div><span>Saldo final</span><b class="${run < 0 ? 'pneg' : ''}">${money(round2(ini + ent - sai))}</b><div class="pm">em ${fmtDate(last < todayStr() ? last : todayStr())}</div></div></div>
     <h2>Lançamentos (${list.length})</h2>
@@ -3683,7 +3696,7 @@ function repCommit(nMeses){
   const sumT = `<table class="pt"><tr><th>Mês</th><th class="r">A receber</th><th class="r">A pagar</th><th class="r">Saldo do mês</th><th class="r">Itens</th></tr>`
     + ms.map((mm, i) => `<tr><td>${monthLabel(mm)}</td><td class="r ppos">${money(T[i][0])}</td><td class="r pneg">${money(T[i][1])}</td><td class="r ${T[i][0] - T[i][1] < 0 ? 'pneg' : ''}">${money(T[i][0] - T[i][1])}</td><td class="r pm">${T[i][2].length}</td></tr>`).join('')
     + `<tr class="pg-t"><td>Total</td><td class="r">${money(tIn)}</td><td class="r">${money(tOut)}</td><td class="r">${money(tIn - tOut)}</td><td class="r">${fut.length}</td></tr></table>`;
-  const line = s => `<tr><td>${fmtDate(s.due)}</td><td>${esc((s.desc || '').slice(0, 50))}${s.fx ? ' <span class="pm">(fixa)</span>' : ''}</td><td class="pm">${esc(s.categoryId ? shortCat(s.categoryId) : '')} · ${esc(accName(s.accountId))}</td><td class="r ${s.amount < 0 ? 'pneg' : 'ppos'}">${money(s.amount)}</td></tr>`;
+  const line = s => `<tr class="erow" data-act="edit" data-id="${esc(s.id)}"><td>${fmtDate(s.due)}</td><td>${esc((s.desc || '').slice(0, 50))}${s.fx ? ' <span class="pm">(fixa)</span>' : ''}</td><td class="pm">${esc(s.categoryId ? shortCat(s.categoryId) : '')} · ${esc(accName(s.accountId))}</td><td class="r ${s.amount < 0 ? 'pneg' : 'ppos'}">${money(s.amount)}</td></tr>`;
   const det = ms.map((mm, i) => T[i][2].length ? `<h2>${monthLong(mm)} <span class="pm">· a pagar ${money(T[i][1])} · a receber ${money(T[i][0])}</span></h2><table class="pt">${T[i][2].map(line).join('')}</table>` : '').join('');
   return `<div class="paper">${repHead('Compromissos dos próximos ' + nMeses + ' meses', `de ${fmtDate(tdy)} até o fim de ${monthLong(lastM)}`)}
     <div class="pk"><div><span>A receber</span><b class="ppos">${money(tIn)}</b></div><div><span>A pagar</span><b class="pneg">${money(tOut)}</b></div><div><span>Diferença</span><b class="${tIn - tOut < 0 ? 'pneg' : 'ppos'}">${money(tIn - tOut)}</b></div></div>
@@ -3758,7 +3771,7 @@ function repFilter(){
   const kp = f.tipo === 'ambos'
     ? `<div class="pk pk4"><div><span>Entrou</span><b class="ppos">${money(ent)}</b></div><div><span>Saiu</span><b class="pneg">${money(sai)}</b></div><div><span>Saldo</span><b class="${ent - sai < 0 ? 'pneg' : 'ppos'}">${money(ent - sai)}</b></div><div><span>Lançamentos</span><b>${rows.length}</b></div></div>`
     : `<div class="pk"><div><span>Total de ${tl.toLowerCase()}</span><b class="${f.tipo === 'desp' ? 'pneg' : 'ppos'}">${money(tot)}</b></div><div><span>Lançamentos</span><b>${rows.length}</b></div><div><span>${nM > 1 ? 'Média por mês' : 'Média por lançamento'}</span><b>${money(nM > 1 ? tot / nM : rows.length ? tot / rows.length : 0)}</b>${nM > 1 ? `<div class="pm">em ${nM} meses</div>` : ''}</div></div>`;
-  const cell = r => `<tr><td>${fmtDate(r.t.date)}</td><td>${esc((r.t.desc || '').slice(0, 52))}${r.t.prev ? ' <span class="pm">(previsto)</span>' : ''}</td><td class="pm">${esc(r.t.categoryId ? shortCat(r.t.categoryId) : 'a classificar')}</td><td class="pm hm">${esc(accName(r.t.accountId))}</td><td class="r ${f.tipo === 'ambos' ? (r.v < 0 ? 'pneg' : 'ppos') : ''}">${money(r.v)}</td></tr>`;
+  const cell = r => `<tr class="erow" data-act="edit" data-id="${esc(r.t.id)}"><td>${fmtDate(r.t.date)}</td><td>${esc((r.t.desc || '').slice(0, 52))}${r.t.prev ? ' <span class="pm">(previsto)</span>' : ''}</td><td class="pm">${esc(r.t.categoryId ? shortCat(r.t.categoryId) : 'a classificar')}</td><td class="pm hm">${esc(accName(r.t.accountId))}</td><td class="r ${f.tipo === 'ambos' ? (r.v < 0 ? 'pneg' : 'ppos') : ''}">${money(r.v)}</td></tr>`;
   const thead = '<tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="hm">Conta</th><th class="r">Valor</th></tr>';
   const MAX = 3000, cut = rows.length > MAX;
   let body = '';
@@ -3917,7 +3930,7 @@ function repForn(){
   if (f.det && rows.length){
     const G = new Map();
     for (const r of rows){ const k = r.t.categoryId ? catName(r.t.categoryId) : 'A classificar', g = G.get(k) || { v: 0, rows: [] }; g.v += r.a - r.b; g.rows.push(r); G.set(k, g); }
-    const cell = r => `<tr><td>${fmtDate(r.t.date)}</td><td>${esc((r.t.desc || '').slice(0, 52))}${r.t.prev ? ' <span class="pm">(previsto)</span>' : ''}<div class="pm">${esc(accName(r.t.accountId))}</div></td><td class="r ${r.a ? 'ppos' : 'pneg'}">${money(r.a - r.b)}</td></tr>`;
+    const cell = r => `<tr class="erow" data-act="edit" data-id="${esc(r.t.id)}"><td>${fmtDate(r.t.date)}</td><td>${esc((r.t.desc || '').slice(0, 52))}${r.t.prev ? ' <span class="pm">(previsto)</span>' : ''}<div class="pm">${esc(accName(r.t.accountId))}</div></td><td class="r ${r.a ? 'ppos' : 'pneg'}">${money(r.a - r.b)}</td></tr>`;
     det = `<h2>Lançamentos (${nTx})</h2><table class="pt"><tr><th>Data</th><th>Descrição / conta</th><th class="r">Valor</th></tr>`
       + [...G.entries()].sort((x, y) => Math.abs(y[1].v) - Math.abs(x[1].v)).map(([k, g]) => `<tr class="pg-g"><td colspan="2">${esc(k)} <span class="pm">· ${g.rows.length}</span></td><td class="r">${money(g.v)}</td></tr>` + g.rows.map(cell).join('')).join('')
       + `<tr class="pg-t"><td colspan="2">Total${ent && sai ? ' (recebido − pago)' : ''}</td><td class="r">${money(ent - sai)}</td></tr></table>`;
@@ -3990,7 +4003,7 @@ function vReport(){
   if (R.k === 'orc' && !R.yOk){ R.m = String(planYear()) + '-01'; R.yOk = true; }
   R.n ||= 3;
   const ctl = `<div class="drill-head no-print">${UI.drill === 'rel' ? '<button class="btn" data-act="drillback">‹ Voltar</button>' : ''}
-      <div class="drill-t"><h2>Relatórios</h2><div class="muted">escolha, confira a prévia e toque em Imprimir / Salvar PDF</div></div>
+      <div class="drill-t"><h2>Relatórios</h2><div class="muted">toque num lançamento para editar (categoria, descrição…). Imprimir / Salvar PDF gera a folha para imprimir</div></div>
       <button class="btn primary" data-act="repprint">🖨 Imprimir / Salvar PDF</button></div>
     <div class="row rep-ctl no-print">
       <select data-act="reptype" class="rep-type">${REP_TYPES.map(([k, l]) => `<option value="${k}"${R.k === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
