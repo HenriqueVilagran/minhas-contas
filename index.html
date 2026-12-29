@@ -2361,6 +2361,70 @@ function vPlano2(){
       ${fresh.map(([, p]) => `<tr><td class="muted">nova</td><td class="muted">→</td><td>${esc(splitPath(p).join(SEP))}</td><td></td></tr>`).join('')}</table></details>
     <div class="row" style="margin-top:12px"><button class="btn primary" data-act="plano2">Aplicar etapa 1</button></div></div>`;
 }
+// ==PLANO3== etapa 2: separa pela descrição o que é óbvio e devolve para "A classificar" o que só você sabe
+// (Outros, e entradas em "Rendimentos da conta" que não são rendimento). Regras genéricas: nenhum nome de pessoa aqui.
+const P3M = P2 + 'Moradia > ', P3S = P2 + 'Saúde e bem-estar > ';
+const PLANO3_SPLIT = [  // [de, regra na descrição, para] — a primeira regra que bate vale
+  [P3M + 'Contas fixas (luz, água, internet)', /\bTV\b|TELEVIS|INTERNET|\bNET\b|\bSKY\b|FIBRA|BANDA LARGA/, P3M + 'Internet e TV'],
+  [P3M + 'Contas fixas (luz, água, internet)', /TELEFON|CELULAR|\bCLARO\b|\bVIVO\b|\bTIM\b/, P3M + 'Telefone e celular'],
+  [P3M + 'Contas fixas (luz, água, internet)', /\bLUZ\b|ENERGIA|ELETRICA|\bRGE\b|\bCEEE\b|\bCPFL\b|\bENEL\b|EQUATORIAL/, P3M + 'Energia elétrica'],
+  [P3M + 'Contas fixas (luz, água, internet)', /\bAGUA\b|ESGOTO|CORSAN|SABESP|\bDMAE\b|SAMAE|SANEAMENTO/, P3M + 'Água e esgoto'],
+  [P3S + 'Outros', /BARBEAR|BARBEIR|BARBER/, P3S + 'Barbearia'],
+  [P3S + 'Outros', /FARMAC|DROGAR|PHARMA|PANVEL/, P3S + 'Remédios'],
+  [P3M + 'Outros', /JARDIN/, P3M + 'Jardinagem'],
+];
+const P3_YIELD = /RENDIMENT|REMUNERA|JUROS|\bCDI\b|APLICACAO AUTOMATICA/;
+const txText = t => ' ' + plain([t.desc, t.memo, t.bankDesc].filter(Boolean).join(' ')).toUpperCase() + ' ';
+function plan3Work(){
+  // a descrição principal decide; o texto extra (memo do banco) só quando ela não diz nada. Previdência fica para você.
+  const split = [], rules = {};
+  for (const [a, re, b] of PLANO3_SPLIT){ const ca = catByPath('d', a), cb = catByPath('d', b); if (ca && cb) (rules[ca.id] ||= []).push([re, cb.id]); }
+  const pick = x => {
+    const rs = rules[x.categoryId]; if (!rs || (x.splits && x.splits.length > 1)) return null;
+    const d = ' ' + plain(x.desc || '').toUpperCase() + ' ', full = txText(x);
+    if (/PREVID/.test(full)) return null;
+    for (const txt of [d, full]){ const r = rs.find(([re]) => re.test(txt)); if (r) return r[1]; }
+    return null;
+  };
+  for (const t of S.transactions){ const to = pick(t); if (to) split.push({ t, to }); }
+  for (const x of S.scheduled.concat(S.fixas || [])){ const to = pick(x); if (to) split.push({ t: x, to, sch: true }); }
+  const outros = S.categories.filter(c => c.group === 'Outros' && c.name === 'Outros' && c.kind !== 'neutro').map(c => c.id);
+  const rend = catByPath('r', P2R + 'Patrimoniais > Rendimentos da conta');
+  const back = S.transactions.filter(t => !(t.splits && t.splits.length > 1) && (outros.includes(t.categoryId) || (rend && t.categoryId === rend.id && !P3_YIELD.test(txText(t)))));
+  return { split, back, outros, rend: rend && rend.id };
+}
+const plan3Pending = () => !!S.prefs.plano2 && !S.prefs.plano3 && (() => { const w = plan3Work(); return w.split.length + w.back.length > 0; })();
+function applyPlan3(){
+  const done = undoable(), w = plan3Work();
+  // 1. separa pela descrição (o app aprende os fornecedores que foram por inteiro)
+  const byTo = {};
+  for (const { t, to, sch } of w.split){ if (sch) t.categoryId = to; else (byTo[to] ||= []).push(t.id); }
+  for (const [to, ids] of Object.entries(byTo)) bulkSetCat(ids, to);
+  // 2. devolve para "A classificar", com sugestão; o que o app tinha aprendido para "Outros" não vale mais
+  for (const id of w.outros) dropAuto(id);
+  const backKeys = new Set(w.back.filter(t => t.categoryId === w.rend).map(t => t.key));
+  for (const k of backKeys){ if (S.learned[k] === w.rend) delete S.learned[k]; if (S.hints[k] === w.rend) delete S.hints[k]; }
+  for (const t of w.back){ t.categoryId = null; t.status = 'pendente'; t.suggestedId = null; }
+  for (const t of w.back){ const r = classify(t); t.suggestedId = r.categoryId || r.suggestedId || null; }
+  S.prefs.plano3 = 1;
+  save(); updateBadge(); render();
+  const nSplit = w.split.filter(x => !x.sch).length, nSch = w.split.length - nSplit;
+  done(`Etapa 2 aplicada: ${nSplit} lançamento(s) separados pela descrição${nSch ? ` (e ${nSch} previsto(s))` : ''}; ${w.back.length} foram para "Classificar".`);
+}
+function vPlano3(){
+  if (!plan3Pending()) return '';
+  const w = plan3Work(), cnt = {};
+  for (const { t, to, sch } of w.split){ const k = catName(t.categoryId) + '|' + catName(to); cnt[k] ||= [0, 0]; cnt[k][sch ? 1 : 0]++; }
+  const nO = w.back.filter(t => w.outros.includes(t.categoryId)), nR = w.back.length - nO.length, nGen = nO.filter(t => t.generic).length;
+  return `<div class="card plan"><div class="card-head"><h2>Plano de contas: etapa 2</h2></div>
+    <p><b>1. Separa pela descrição</b> o que é óbvio: "Contas fixas" em Energia, Água, Internet e TV e Telefone; barbearia e farmácia em Saúde; jardineiro em Jardinagem. O app aprende para as próximas importações.</p>
+    <p><b>2. Manda para "Classificar"</b> o que só você sabe: ${nO.length} lançamento(s) em "Outros"${nGen ? ` (${nGen} sem recebedor, que aparecem um por um)` : ''}${nR ? ` e ${nR} entrada(s) em "Rendimentos da conta" que não são rendimento (PIX e TED recebidos)` : ''}. Lá eles ficam agrupados por recebedor, com sugestão.</p>
+    <p class="hint">Os totais não mudam: enquanto estão "a classificar", saída conta como despesa e entrada como receita. Dá para desfazer logo após aplicar.</p>
+    <details><summary>Ver o que vai para onde</summary><table class="plan-map">${Object.entries(cnt).map(([k, [n, ns]]) => { const [a, b] = k.split('|'); return `<tr><td>${esc(a)}</td><td class="muted">→</td><td>${esc(b)}</td><td class="r muted num">${n}${ns ? ` + ${ns} prev.` : ''}</td></tr>`; }).join('')}
+      ${nO.length ? `<tr><td>Outros</td><td class="muted">→</td><td>Classificar</td><td class="r muted num">${nO.length}</td></tr>` : ''}
+      ${nR ? `<tr><td>${esc(catName(w.rend))} (não é rendimento)</td><td class="muted">→</td><td>Classificar</td><td class="r muted num">${nR}</td></tr>` : ''}</table></details>
+    <div class="row" style="margin-top:12px"><button class="btn primary" data-act="plano3">Aplicar etapa 2</button></div></div>`;
+}
 function newCategory(amount){
   const name = (prompt('Nome da nova categoria. Use › ou > para os níveis, ex.: Próprio > Veículos > Frontier > Combustível', PK.q || (PK.path.length ? PK.path.join(' > ') + ' > ' : '')) || '').trim();
   if (!name) return null;
@@ -3412,6 +3476,7 @@ function vResumo(){
         : `<button class="link muted" data-act="goto" data-tab="cat" style="margin-left:auto;font-weight:500">Separar pessoal / agro / trabalho →</button>`}
     </div>
     ${!S.prefs.plano ? `<div class="warn"><span><b>Plano de contas por centro de custo</b> pronto para aplicar: organiza as categorias em ${CC_NAMES.join(', ')}.</span><button class="btn small" data-act="goto" data-tab="cat">Ver e aplicar</button></div>` : ''}
+    ${plan3Pending() ? `<div class="warn"><span><b>Plano de contas: etapa 2</b> pronta: separa as contas fixas e manda os lançamentos de "Outros" para você classificar.</span><button class="btn small" data-act="goto" data-tab="cat">Ver e aplicar</button></div>` : ''}
     ${plan2Pending() ? `<div class="warn"><span><b>Plano de contas: etapa 1</b> pronto para aplicar: reorganiza as categorias do centro Próprio (nenhuma é apagada).</span><button class="btn small" data-act="goto" data-tab="cat">Ver e aplicar</button></div>` : ''}
     ${fut ? `<div class="warn"><span><b>Mês futuro:</b> os valores são o que está <b>previsto</b> (compromissos e recebimentos agendados). Toque em um card para ver e editar cada previsto.</span></div>` : ''}
     ${off.length ? `<div class="warn"><span><b>${off.length} lançamento(s)</b> com a categoria trocada: ${off.some(t => t.amount < 0) ? 'categoria de <b>receita</b> com valor de <b>saída</b>' : ''}${off.some(t => t.amount < 0) && off.some(t => t.amount > 0) ? ' ou ' : ''}${off.some(t => t.amount > 0) ? 'categoria de <b>despesa</b> com valor de <b>entrada</b>' : ''}. Isso distorce os totais do mês.</span><button class="btn small" data-act="drill" data-k="troca">Ver e corrigir</button></div>` : ''}
@@ -4386,7 +4451,7 @@ function vCat(){
         <table>${groups[g].sort((a, b) => a.name.localeCompare(b.name, 'pt')).map(catRow).join('')}</table></div>`;
     }).join('');
   };
-  return `${vPlano2()}${vPlano()}<div class="card"><div class="card-head"><h2>Categorias</h2><span class="more"><button class="btn small" data-act="catadd-toggle">+ Nova categoria</button></span></div>
+  return `${vPlano2()}${vPlano3()}${vPlano()}<div class="card"><div class="card-head"><h2>Categorias</h2><span class="more"><button class="btn small" data-act="catadd-toggle">+ Nova categoria</button></span></div>
       <p class="hint"><b>Juntar em…</b> move todos os lançamentos, previstos, regras e o que o app aprendeu para outra categoria, e apaga a antiga. Para mover uma subcategoria de grupo, junte-a numa categoria do grupo novo (ou crie uma com "+ Nova categoria…"). Renomear o grupo com o nome de outro grupo junta os dois.
       O primeiro nível é o <b>centro de custo</b> (${CC_NAMES.join(', ')}), que separa o Resumo. Para criar níveis, use › ou > no nome do grupo (ex.: Próprio > Veículos > Frontier). "Não conta no resumo" é para transferências entre suas contas, fatura e aplicações.</p>
       <div class="row" id="catadd" hidden style="margin-bottom:10px"><input type="text" id="newgroup" placeholder="Grupo (ex.: Veículos > Frontier)" style="width:160px"><input type="text" id="newcat" placeholder="Nova categoria (ex.: Combustível)" style="flex:1"><select id="newkind">${Object.entries(kinds).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><button class="btn primary" data-act="catadd">Adicionar</button></div>
@@ -4667,6 +4732,7 @@ main.addEventListener('click', e => {
   else if (a === 'attview'){ const it = S.transactions.find(x => x.id === id) || S.scheduled.find(x => x.id === id); if (it && it.att) openAttachments(it); }
   else if (a === 'area'){ UI.area = S.prefs.area = b.dataset.a; save(); render(); }
   else if (a === 'catadd-toggle'){ const r = $('#catadd'); r.hidden = !r.hidden; if (!r.hidden) $('#newgroup').focus(); }
+  else if (a === 'plano3'){ if (confirm('Aplicar a etapa 2? Os lançamentos de "Outros" vão para Classificar. Dá para desfazer logo em seguida.')) applyPlan3(); }
   else if (a === 'plano2'){ if (confirm('Aplicar a etapa 1 do plano de contas? Nenhuma categoria é apagada, e dá para desfazer logo em seguida.')) applyPlan2(); }
   else if (a === 'plano'){ if (confirm('Aplicar o plano de contas por centro de custo? Dá para desfazer logo em seguida.')) applyPlan(); }
   else if (a === 'split') openSplit(id);
