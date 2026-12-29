@@ -163,6 +163,7 @@ select:focus,input:focus{outline:2px solid color-mix(in srgb,var(--accent) 45%,t
 .fill.pend{background:repeating-linear-gradient(45deg,var(--text-3) 0 2px,transparent 2px 5px)}
 .catrow .val{text-align:right;min-width:140px}
 .plan-map td{padding:4px 8px 4px 0;font-size:13px}
+.cat-off input[type=text]{opacity:.5;text-decoration:line-through}
 .plan summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:13.5px}
 .nowrap{white-space:nowrap;display:inline-flex;gap:6px;align-items:center}
 .split-sum{display:flex;flex-wrap:wrap;gap:4px 10px;background:var(--surface-2);border:1px dashed var(--border);border-radius:9px;padding:5px 9px;color:var(--text);cursor:pointer;text-align:left;font-size:12.5px;max-width:300px}
@@ -2250,6 +2251,116 @@ function vPlano(){
       ${keep.map(k => `<tr><td>${esc(catName(k.c.id))}</td><td class="muted">→</td><td class="muted">fica como está</td><td class="r muted num">${k.n}</td></tr>`).join('')}</table></details>
     <div class="row" style="margin-top:12px"><button class="btn primary" data-act="plano">Aplicar plano de contas</button></div></div>`;
 }
+// ==PLANO2== etapa 1 do plano de contas (dez/2026): reorganiza "Próprio" sem trocar o id de nenhuma categoria.
+// [tipo, de, para]. Só move o que ainda está exatamente no caminho antigo (aplicar de novo não muda nada).
+const P2 = 'Próprio > ', P2R = P2 + 'Receitas > ', P2I = P2 + 'Investimentos e aquisições > ';
+const PLANO2_MOVES = [
+  ['r', P2R + 'Salário / pró-labore', P2R + 'Profissionais > Salário / pró-labore'],
+  ['r', P2R + 'Serviços prestados', P2R + 'Profissionais > Serviços prestados'],
+  ['r', P2R + 'Rendimentos', P2R + 'Patrimoniais > Rendimentos da conta'],
+  ['r', P2R + 'Rendimentos de aplicações', P2R + 'Patrimoniais > Rendimentos de aplicações'],
+  ['r', P2R + 'Vendas', P2R + 'Eventuais > Venda de bens'],
+  ['r', P2R + 'Reembolsos', P2R + 'Eventuais > Reembolsos'],
+  ['r', P2R + 'Outras', P2R + 'Eventuais > Outras'],
+  ['d', P2 + 'Moradia > Faxineira', P2 + 'Moradia > Faxina e serviços domésticos'],
+  ['d', P2 + 'Moradia > Financiamento imobiliário', P2I + 'Financiamento imobiliário'],
+  ['d', P2 + 'Moradia > Consórcio do terreno', P2I + 'Consórcio do terreno'],
+  ['d', P2 + 'Veículos > Trailblazer > Consórcio / financiamento', P2I + 'Consórcio Trailblazer'],
+  ['d', P2 + 'Veículos > Frontier > Consórcio / financiamento', P2I + 'Consórcio Frontier'],
+  ['d', 'Duster', P2 + 'Transporte e veículos > Duster'],
+  ['d', P2 + 'Assinaturas e serviços > Consertos', P2 + 'Moradia > Consertos'],
+  ['d', P2 + 'Assinaturas e serviços > Assinaturas', P2 + 'Lazer > Assinaturas digitais'],
+  ['d', P2 + 'Pessoal > Cuidados pessoais', P2 + 'Saúde e bem-estar > Cuidados pessoais'],
+  ['d', P2 + 'Pessoal > Roupas', P2 + 'Pessoal e vestuário > Roupas e calçados'],
+  ['d', P2 + 'Filhos > Escola', P2 + 'Família e educação > Escola dos filhos'],
+  ['d', P2 + 'Filhos > Natação e atividades', P2 + 'Família e educação > Atividades dos filhos'],
+  ['d', P2 + 'Filhos > Roupas', P2 + 'Família e educação > Roupas dos filhos'],
+  ['d', P2 + 'Filhos > Outros', P2 + 'Família e educação > Filhos: outros'],
+  ['d', P2 + 'Lazer > Viagens', P2 + 'Viagens > Outros gastos de viagem'],
+  ['d', P2 + 'Financeiro > Empréstimos', P2 + 'Despesas financeiras > Juros de empréstimos'],
+  ['d', P2 + 'Financeiro > Impostos', P2 + 'Impostos, seguros e profissionais > Impostos'],
+  ['d', P2 + 'Outras despesas', P2 + 'Diversas > Outras despesas'],
+];
+// grupos que só mudam de nome (as subcategorias e subníveis vão junto)
+const PLANO2_GROUPS = [
+  ['Veículos', 'Transporte e veículos'], ['Saúde', 'Saúde e bem-estar'], ['Pessoal', 'Pessoal e vestuário'],
+  ['Família', 'Família e educação'], ['Financeiro', 'Despesas financeiras'],
+].map(([a, b]) => [P2 + a, P2 + b]);
+const PLANO2_NEW = [
+  ['r', P2R + 'Profissionais > Comissões e bonificações'], ['r', P2R + 'Patrimoniais > Aluguéis recebidos'],
+  ['r', P2R + 'Eventuais > Restituição de Imposto de Renda'], ['r', P2R + 'Eventuais > Presentes recebidos'],
+  ...['Energia elétrica', 'Água e esgoto', 'Internet e TV', 'Telefone e celular', 'Jardinagem'].map(n => ['d', P2 + 'Moradia > ' + n]),
+  ...['Plano de saúde', 'Dentista', 'Barbearia'].map(n => ['d', P2 + 'Saúde e bem-estar > ' + n]),
+  ['d', P2 + 'Família e educação > Cursos e capacitação'],
+  ...['Passagens', 'Hospedagem'].map(n => ['d', P2 + 'Viagens > ' + n]),
+  ...['IOF', 'Juros de cartão'].map(n => ['d', P2 + 'Despesas financeiras > ' + n]),
+  ...['Imposto de Renda', 'Seguro de vida', 'Seguro residencial', 'Contador e advogado'].map(n => ['d', P2 + 'Impostos, seguros e profissionais > ' + n]),
+  ['d', P2 + 'Diversas > Doações'],
+  ['d', P2I + 'Compra de bens (móveis, eletros, equipamentos)'], ['d', P2I + 'Obras e melhorias'],
+];
+const P2K = { d: 'despesa', r: 'receita', n: 'neutro' };
+const pathKey = p => splitPath(p).map(plain).join('|');
+const catByPath = (k, path) => S.categories.find(c => c.kind === P2K[k] && pathKey(catName(c.id)) === pathKey(path));
+// o que cada categoria atual vira: [{ c, to }] — move de categoria primeiro, depois renomeação de grupo
+function plan2Moves(){
+  const out = [], used = new Set();
+  for (const [k, from, to] of PLANO2_MOVES){ const c = catByPath(k, from); if (c && !used.has(c.id)){ used.add(c.id); out.push({ c, to: splitPath(to).join(SEP) }); } }
+  for (const c of S.categories){
+    if (used.has(c.id) || c.kind !== 'despesa' || !c.group) continue;
+    for (const [a, b] of PLANO2_GROUPS){
+      const ga = splitPath(a).join(SEP), gb = splitPath(b).join(SEP);
+      if (c.group === ga || c.group.startsWith(ga + SEP)){ used.add(c.id); out.push({ c, to: gb + c.group.slice(ga.length) + SEP + c.name }); break; }
+    }
+  }
+  return out;
+}
+const plan2New = () => PLANO2_NEW.filter(([k, path]) => !cat(planId(k, path)) && !catByPath(k, path));
+const plan2Pending = () => !!S.prefs.plano && !S.prefs.plano2 && (plan2Moves().length > 0 || plan2New().length > 0);
+function applyPlan2(){
+  const done = undoable(), since = addDays(todayStr(), -365);
+  const oldRG = Object.fromEntries(S.categories.map(c => [c.id, reportGroup(c)]));
+  const spent = {}; allParts().forEach(t => { if (t.categoryId && t.date >= since) spent[t.categoryId] = (spent[t.categoryId] || 0) + Math.abs(t.amount); });
+  // 1. move e renomeia (o id não muda: lançamentos, previstos, regras e o que o app aprendeu continuam ligados)
+  const moves = plan2Moves(); let nTx = 0, nMerged = 0;
+  for (const { c, to } of moves){
+    const parts = splitPath(to), name = parts.pop(), group = parts.join(SEP);
+    const twin = S.categories.find(d => d !== c && d.kind === c.kind && pathKey(catName(d.id)) === pathKey(to));
+    nTx += S.transactions.filter(t => t.categoryId === c.id).length;
+    if (twin){ mergeCat(c.id, twin.id); nMerged++; continue; }
+    c.name = name; if (group) c.group = group; else delete c.group;
+  }
+  // 2. categorias novas (id fixo pelo caminho: dois aparelhos criam as mesmas)
+  const fresh = plan2New();
+  for (const [k, path] of fresh){ const parts = splitPath(path), name = parts.pop(); S.categories.push({ id: planId(k, path), group: parts.join(SEP), name, kind: P2K[k] }); }
+  // 3. orçamento: o limite de um grupo que se dividiu vai para os grupos novos na proporção do gasto dos últimos 12 meses
+  const B = S.prefs.budgets, add = {}; let nBud = 0;
+  for (const [g, lim] of Object.entries({ ...B })){
+    const mine = S.categories.filter(c => oldRG[c.id] === g);
+    if (!mine.length || mine.every(c => reportGroup(c) === g)) continue;
+    const w = {}; let tot = 0;
+    for (const c of mine){ const x = (spent[c.id] || 0) + 0.01; w[reportGroup(c)] = (w[reportGroup(c)] || 0) + x; tot += x; }
+    const ks = Object.keys(w).sort((a, b) => w[b] - w[a]); let given = 0;
+    ks.forEach((k2, i) => { const v = i === ks.length - 1 ? lim - given : Math.round(lim * w[k2] / tot); given += v; if (v) add[k2] = (add[k2] || 0) + v; });
+    delete B[g]; nBud++;
+  }
+  for (const [k2, v] of Object.entries(add)) B[k2] = (B[k2] || 0) + v;
+  // áreas e regras de área por nome de grupo
+  for (const [a, b] of PLANO2_GROUPS){ const ga = splitPath(a).join(SEP), gb = splitPath(b).join(SEP); if (S.areas[ga] && !S.areas[gb]) S.areas[gb] = S.areas[ga]; delete S.areas[ga]; }
+  delete S.areas.Duster;
+  S.prefs.plano2 = 1;
+  save(); render();
+  done(`Plano de contas atualizado: ${moves.length} categoria(s) reorganizadas (${nTx} lançamentos foram junto), ${fresh.length} nova(s)${nMerged ? `, ${nMerged} juntada(s) com outra de mesmo nome` : ''}${nBud ? `, ${nBud} limite(s) de orçamento redistribuídos` : ''}.`);
+}
+function vPlano2(){
+  if (!plan2Pending()) return '';
+  const moves = plan2Moves(), fresh = plan2New(), n = id => S.transactions.filter(t => t.categoryId === id).length;
+  return `<div class="card plan"><div class="card-head"><h2>Plano de contas: etapa 1</h2></div>
+    <p>Reorganiza o centro <b>Próprio</b> em grupos mais claros: Moradia, Alimentação, Transporte e veículos, Saúde e bem-estar, Família e educação, Lazer, Viagens, Despesas financeiras, Impostos e seguros, e um grupo <b>Investimentos e aquisições</b> para consórcios e financiamento (continua contando em "Saiu", mas separado do custo de vida). As receitas passam a ser Profissionais, Patrimoniais e Eventuais.</p>
+    <p class="hint">${moves.length} categoria(s) mudam de grupo ou de nome, com todos os lançamentos, previstos, regras e o que o app aprendeu. ${fresh.length} categoria(s) novas. Nenhuma é apagada. Agrop Ganadero, Agrosilagem e Movimentações não mudam. Os limites do orçamento vão para os grupos novos. Dá para desfazer logo após aplicar; nos outros aparelhos a mudança chega pela sincronização.</p>
+    <details><summary>Ver o que vai para onde</summary><table class="plan-map">${moves.map(m => `<tr><td>${esc(catName(m.c.id))}</td><td class="muted">→</td><td>${esc(m.to)}</td><td class="r muted num">${n(m.c.id)}</td></tr>`).join('')}
+      ${fresh.map(([, p]) => `<tr><td class="muted">nova</td><td class="muted">→</td><td>${esc(splitPath(p).join(SEP))}</td><td></td></tr>`).join('')}</table></details>
+    <div class="row" style="margin-top:12px"><button class="btn primary" data-act="plano2">Aplicar etapa 1</button></div></div>`;
+}
 function newCategory(amount){
   const name = (prompt('Nome da nova categoria. Use › ou > para os níveis, ex.: Próprio > Veículos > Frontier > Combustível', PK.q || (PK.path.length ? PK.path.join(' > ') + ' > ' : '')) || '').trim();
   if (!name) return null;
@@ -3040,7 +3151,7 @@ function catOptions(sel, amount, placeholder){
   let h = `<option value="">${placeholder || '— escolher categoria —'}</option>`;
   for (const k of order){
     const groups = {};
-    for (const c of S.categories.filter(c => c.kind === k)) (groups[c.group || ''] ||= []).push(c);
+    for (const c of S.categories.filter(c => c.kind === k && (!c.off || c.id === sel))) (groups[c.group || ''] ||= []).push(c);
     for (const g of Object.keys(groups).sort((a, b) => a.localeCompare(b, 'pt'))){
       const label = g ? g + (k === 'receita' ? ' (receita)' : k === 'neutro' ? ' (não conta)' : '') : kl[k];
       h += `<optgroup label="${esc(label)}">` + groups[g].sort((a, b) => a.name.localeCompare(b.name, 'pt'))
@@ -3301,6 +3412,7 @@ function vResumo(){
         : `<button class="link muted" data-act="goto" data-tab="cat" style="margin-left:auto;font-weight:500">Separar pessoal / agro / trabalho →</button>`}
     </div>
     ${!S.prefs.plano ? `<div class="warn"><span><b>Plano de contas por centro de custo</b> pronto para aplicar: organiza as categorias em ${CC_NAMES.join(', ')}.</span><button class="btn small" data-act="goto" data-tab="cat">Ver e aplicar</button></div>` : ''}
+    ${plan2Pending() ? `<div class="warn"><span><b>Plano de contas: etapa 1</b> pronto para aplicar: reorganiza as categorias do centro Próprio (nenhuma é apagada).</span><button class="btn small" data-act="goto" data-tab="cat">Ver e aplicar</button></div>` : ''}
     ${fut ? `<div class="warn"><span><b>Mês futuro:</b> os valores são o que está <b>previsto</b> (compromissos e recebimentos agendados). Toque em um card para ver e editar cada previsto.</span></div>` : ''}
     ${off.length ? `<div class="warn"><span><b>${off.length} lançamento(s)</b> com a categoria trocada: ${off.some(t => t.amount < 0) ? 'categoria de <b>receita</b> com valor de <b>saída</b>' : ''}${off.some(t => t.amount < 0) && off.some(t => t.amount > 0) ? ' ou ' : ''}${off.some(t => t.amount > 0) ? 'categoria de <b>despesa</b> com valor de <b>entrada</b>' : ''}. Isso distorce os totais do mês.</span><button class="btn small" data-act="drill" data-k="troca">Ver e corrigir</button></div>` : ''}
     ${pend.length && !fut ? `<div class="warn"><span><b>${pend.length} lançamento(s)</b> deste mês ainda sem categoria (${money(pend.reduce((s, t) => s + t.amount, 0))}). O resumo fica mais preciso depois de classificar.</span><button class="btn small" data-act="goto" data-tab="pend" data-pm="${m}">Classificar agora</button></div>` : ''}
@@ -4253,12 +4365,13 @@ function vCat(){
   const count = {}, sum = {}, since = addDays(todayStr(), -365);
   allParts().forEach(t => { if (t.categoryId){ count[t.categoryId] = (count[t.categoryId] || 0) + 1; if (t.date >= since) sum[t.categoryId] = (sum[t.categoryId] || 0) + t.amount; } });
   const areaSel = (g, extra = '') => `<select data-act="grparea" data-g="${esc(g)}" title="Área" ${extra}>${Object.entries(AREAS).map(([k, l]) => `<option value="${k}"${(S.areas[g] || 'pessoal') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
-  const catRow = c => `<tr>
-      <td><input type="text" value="${esc(c.name)}" data-act="catname" data-id="${esc(c.id)}"></td>
+  const catRow = c => `<tr${c.off ? ' class="cat-off"' : ''}>
+      <td><input type="text" value="${esc(c.name)}" data-act="catname" data-id="${esc(c.id)}">${c.off ? '<span class="tag">desativada</span>' : ''}</td>
       ${c.group || isCC(c.name) ? '' : `<td style="width:1%">${areaSel(c.name)}</td>`}
       <td style="width:1%"><select data-act="catkind" data-id="${esc(c.id)}">${Object.entries(kinds).map(([k, l]) => `<option value="${k}"${k === c.kind ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
       <td class="r muted num" style="width:1%" title="lançamentos · soma dos últimos 12 meses">${count[c.id] || 0} · ${money(Math.abs(sum[c.id] || 0))}</td>
       <td style="width:1%"><select data-act="catmerge" data-id="${esc(c.id)}" data-amt="${c.kind === 'receita' ? 1 : -1}" style="width:150px">${catOptions(null, c.kind === 'receita' ? 1 : -1, 'Juntar em…')}</select></td>
+      <td style="width:1%"><button class="btn small" data-act="catoff" data-id="${esc(c.id)}" title="${c.off ? 'Volta a aparecer na hora de lançar' : 'Some da lista na hora de lançar; o histórico e os relatórios continuam'}">${c.off ? 'Reativar' : 'Desativar'}</button></td>
       <td style="width:1%"><button class="btn small danger" data-act="catdel" data-id="${esc(c.id)}" title="Excluir">✕</button></td></tr>`;
   const section = k => {
     const groups = {};
@@ -4273,7 +4386,7 @@ function vCat(){
         <table>${groups[g].sort((a, b) => a.name.localeCompare(b.name, 'pt')).map(catRow).join('')}</table></div>`;
     }).join('');
   };
-  return `${vPlano()}<div class="card"><div class="card-head"><h2>Categorias</h2><span class="more"><button class="btn small" data-act="catadd-toggle">+ Nova categoria</button></span></div>
+  return `${vPlano2()}${vPlano()}<div class="card"><div class="card-head"><h2>Categorias</h2><span class="more"><button class="btn small" data-act="catadd-toggle">+ Nova categoria</button></span></div>
       <p class="hint"><b>Juntar em…</b> move todos os lançamentos, previstos, regras e o que o app aprendeu para outra categoria, e apaga a antiga. Para mover uma subcategoria de grupo, junte-a numa categoria do grupo novo (ou crie uma com "+ Nova categoria…"). Renomear o grupo com o nome de outro grupo junta os dois.
       O primeiro nível é o <b>centro de custo</b> (${CC_NAMES.join(', ')}), que separa o Resumo. Para criar níveis, use › ou > no nome do grupo (ex.: Próprio > Veículos > Frontier). "Não conta no resumo" é para transferências entre suas contas, fatura e aplicações.</p>
       <div class="row" id="catadd" hidden style="margin-bottom:10px"><input type="text" id="newgroup" placeholder="Grupo (ex.: Veículos > Frontier)" style="width:160px"><input type="text" id="newcat" placeholder="Nova categoria (ex.: Combustível)" style="flex:1"><select id="newkind">${Object.entries(kinds).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><button class="btn primary" data-act="catadd">Adicionar</button></div>
@@ -4554,6 +4667,7 @@ main.addEventListener('click', e => {
   else if (a === 'attview'){ const it = S.transactions.find(x => x.id === id) || S.scheduled.find(x => x.id === id); if (it && it.att) openAttachments(it); }
   else if (a === 'area'){ UI.area = S.prefs.area = b.dataset.a; save(); render(); }
   else if (a === 'catadd-toggle'){ const r = $('#catadd'); r.hidden = !r.hidden; if (!r.hidden) $('#newgroup').focus(); }
+  else if (a === 'plano2'){ if (confirm('Aplicar a etapa 1 do plano de contas? Nenhuma categoria é apagada, e dá para desfazer logo em seguida.')) applyPlan2(); }
   else if (a === 'plano'){ if (confirm('Aplicar o plano de contas por centro de custo? Dá para desfazer logo em seguida.')) applyPlan(); }
   else if (a === 'split') openSplit(id);
   else if (a === 'budedit'){ UI.budEdit = !UI.budEdit; render(); }
@@ -4661,6 +4775,7 @@ main.addEventListener('click', e => {
     const name = $('#newcat').value.trim(), group = splitPath($('#newgroup').value).join(SEP); if (!name) return;
     S.categories.push({ id: 'c' + Date.now().toString(36), name, kind: $('#newkind').value, ...(group ? { group } : {}) }); save(); render();
   }
+  else if (a === 'catoff'){ const c = cat(id); if (c){ if (c.off) delete c.off; else c.off = 1; save(); render(); toast(c.off ? `"${catName(id)}" desativada: some da lista na hora de lançar. O histórico continua.` : `"${catName(id)}" reativada.`); } }
   else if (a === 'catdel'){
     const n = S.transactions.filter(t => t.categoryId === id).length;
     if (!confirm(`Excluir a categoria "${catName(id)}"?${n ? ` Os ${n} lançamentos dela voltam para "A classificar".` : ''}`)) return;
