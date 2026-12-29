@@ -3863,7 +3863,7 @@ const perText = (a, b) => a.slice(0, 7) === b.slice(0, 7) && a.slice(8) === '01'
   : a.slice(5) === '01-01' && b.slice(5) === '12-31' && a.slice(0, 4) === b.slice(0, 4) ? 'ano de ' + a.slice(0, 4) : `${fmtDate(a)} a ${fmtDate(b)}`;
 
 // --- filtros (lembrados entre visitas) ---
-const REP_V = [['resumo', 'Resumo'], ['lanc', 'Lançamentos'], ['forn', 'Fornecedores'], ['orc', 'Orçamento']];
+const REP_V = [['resumo', 'Resumo'], ['lanc', 'Lançamentos'], ['forn', 'Fornecedores'], ['orc', 'Orçamento'], ['pat', 'Patrimônio']];
 function repState(){
   const R = UI.rep ||= {};
   if (!R.f){ let sv = null; try { sv = JSON.parse(localStorage.getItem('mc.rep2') || 'null'); } catch (e) {}
@@ -4126,7 +4126,7 @@ function foSuggest(inp){
 function foAdd(term){
   const f = UI.rep.f; term = String(term || '').trim(); if (!term) return;
   if (!f.terms.some(w => plain(w) === plain(term))) f.terms.push(term);
-  if (f.v === 'forn' || f.v === 'orc') f.v = 'resumo';
+  if (f.v === 'forn' || f.v === 'orc' || f.v === 'pat') f.v = 'resumo';
   repSave(); render(); const i = $('#foq'); if (i && !matchMedia('(max-width:700px)').matches) i.focus();
 }
 
@@ -4174,6 +4174,47 @@ function repBudget(yr){
     <h2>Por grupo</h2>${sumT}${byM}${incH}
     <p class="pm pf">"Esperado até agora" é a parte do limite anual proporcional ao tempo que já passou. Limites no ano (rebanho, lavoura…) costumam se concentrar em poucos meses, então podem ficar acima do esperado sem problema.</p></div>`;
 }
+// --- patrimônio: posição no fim do período × começo, e evolução mês a mês ---
+function patRange(f){
+  const tdy = todayStr(), end = f.to > tdy ? tdy : f.to, ini = addDays(f.from > end ? end : f.from, -1);
+  return [ini, end];
+}
+function repPat(f){
+  const [ini, end] = patRange(f), tdy = todayStr(), A = patSnap(end), B = patSnap(ini);
+  const dif = (v, p) => Math.abs(v - p) >= 1 ? `<div class="pm">no começo: ${money(p)} (${v > p ? '▲' : '▼'} ${money(Math.abs(v - p))})</div>` : `<div class="pm">no começo: ${money(p)}</div>`;
+  const kp = `<div class="pk"><div><span>Tenho</span><b>${money(A.tenho)}</b>${dif(A.tenho, B.tenho)}</div>
+    <div><span>Devo</span><b>${money(A.devo)}</b>${dif(A.devo, B.devo)}</div>
+    <div><span>Patrimônio líquido</span><b class="${A.liq < 0 ? 'pneg' : 'ppos'}">${money(A.liq)}</b>${dif(A.liq, B.liq)}</div></div>`;
+  const before = it => { const e = patEntry(it, ini); return e ? e.v : 0; };
+  const side = (lado, title, total, total0) => {
+    const accs = A.rows.filter(r => r.acc && (lado === 'tenho' ? r.v >= 0 : r.v < 0));
+    const acc0 = a => { const r = B.rows.find(x => x.acc && x.acc.id === a.id); return r && (lado === 'tenho' ? r.v >= 0 : r.v < 0) ? Math.abs(r.v) : 0; };
+    const groups = [[lado === 'tenho' ? 'Dinheiro nas contas' : 'Cheque especial e cartão', accs.map(r => ({ n: r.acc.name, sub: 'saldo da conta no app', v: Math.abs(r.v), v0: acc0(r.acc) }))]]
+      .concat(Object.entries(PAT_G).filter(([, g]) => g[1] === lado).map(([k, g]) => [g[0], A.rows.filter(r => r.it && r.it.grp === k).map(r => {
+        const old = dayDiff(r.e.d, end) > g[2];
+        return { n: r.it.name, id: r.it.id, sub: 'valor de ' + fmtDate(r.e.d) + (r.e.est ? ' · estimativa' : '') + (old ? ' · desatualizado' : ''), v: r.v, v0: before(r.it) };
+      })])).filter(([, rs]) => rs.length);
+    if (!groups.length) return `<h2>${title}</h2><p class="pm">Nada.</p>`;
+    const row = x => `<tr class="pg-s"${x.id ? ` data-act="patedit" data-id="${esc(x.id)}" style="cursor:pointer"` : ''}><td>${esc(x.n)}<div class="pm">${esc(x.sub)}</div></td><td class="r hm">${money(x.v0)}</td><td class="r">${money(x.v)}</td></tr>`;
+    return `<h2>${title}</h2><table class="pt"><tr><th></th><th class="r hm">Começo</th><th class="r">Fim</th></tr>`
+      + groups.map(([n, rs]) => `<tr class="pg-g"><td>${esc(n)}</td><td class="r hm">${money(rs.reduce((a, x) => a + x.v0, 0))}</td><td class="r">${money(rs.reduce((a, x) => a + x.v, 0))}</td></tr>` + rs.map(row).join('')).join('')
+      + `<tr class="pg-t"><td>Total</td><td class="r hm">${money(total0)}</td><td class="r">${money(total)}</td></tr></table>`;
+  };
+  // mês a mês dentro do período
+  let mesH = '';
+  const ms = []; for (let m = f.from.slice(0, 7); m <= end.slice(0, 7); m = addMonths(m + '-01', 1).slice(0, 7)) ms.push(m);
+  if (ms.length > 1){
+    let prev = B.liq;
+    mesH = `<h2>Mês a mês</h2><table class="pt"><tr><th>Mês</th><th class="r hm">Tenho</th><th class="r hm">Devo</th><th class="r">Líquido</th><th class="r">Variação</th></tr>`
+      + ms.map(m => { const d = m === end.slice(0, 7) ? end : monthEnd(m), x = patSnap(d), v = round2(x.liq - prev); prev = x.liq;
+        return `<tr><td>${monthLabel(m)}${d === tdy ? ' <span class="pm">(hoje)</span>' : ''}</td><td class="r hm">${money(x.tenho)}</td><td class="r hm">${money(x.devo)}</td><td class="r ${x.liq < 0 ? 'pneg' : ''}">${money(x.liq)}</td><td class="r ${v < 0 ? 'pneg' : v > 0 ? 'ppos' : ''}">${v > 0 ? '+' : ''}${money(v)}</td></tr>`; }).join('')
+      + `</table>`;
+  }
+  const noBal = Object.values(S.accounts).filter(a => a.balance == null && a.src !== 'manual');
+  return `<div class="paper">${repHead('Patrimônio', `posição em ${fmtDate(end)} · comparado com ${fmtDate(ini)}`)}${kp}
+    ${side('tenho', 'Tenho', A.tenho, B.tenho)}${side('devo', 'Devo', A.devo, B.devo)}${mesH}
+    <p class="pm pf">Contas: saldo calculado pelo app a partir dos lançamentos. Bens, investimentos, empresas e dívidas: o último valor informado por você até a data (um item só conta a partir do primeiro valor informado).${noBal.length ? ` Contas sem saldo no app ficam de fora: ${noBal.map(a => esc(a.name)).join(', ')}.` : ''}</p></div>`;
+}
 // --- filtros no topo ---
 function repControls(f){
   UI.foNames = null;  // os lançamentos podem ter mudado desde a última vez
@@ -4182,6 +4223,11 @@ function repControls(f){
   const accLbl = !f.accs.length ? 'Todas' : f.accs.length === 1 ? accName(f.accs[0]) : f.accs.length + ' escolhidas';
   const nx = extraCount(f), any = f.ar || f.terms.length || f.ex.length || nx;
   const orc = f.v === 'orc';
+  if (f.v === 'pat') return `<div class="card rf-box no-print">
+    ${seg('repv', f.v, REP_V, 'rep-tabs')}
+    <div class="rf-pc" style="grid-template-columns:1fr"><label>Período<select data-act="rper">${RF_PER.filter(([k]) => k !== 'prox3').map(([k, l]) => `<option value="${k}"${f.per === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    ${f.per === 'pers' ? `<div class="rf-pc"><label>De<input type="date" data-act="rfrom" value="${f.from}"></label><label>Até<input type="date" data-act="rto" value="${f.to}"></label></div>` : ''}
+    <p class="muted" style="margin:0">Mostra o que você tinha e devia no fim do período, comparado com o começo, e a evolução mês a mês. Os outros filtros não valem aqui.</p></div>`;
   return `<div class="card rf-box no-print">
     ${seg('repv', f.v, REP_V, 'rep-tabs')}
     ${orc ? `<p class="muted" style="margin:0">O orçamento é anual: escolha o ano abaixo. Os outros filtros não valem aqui.</p>` : `
@@ -4231,7 +4277,8 @@ function rfPicker(kind){
   syncG(); dlg.showModal();
 }
 function repTitle(f){
-  const base = { resumo: 'Resumo', lanc: isExtrato(f) ? 'Extrato ' + accName(f.accs[0]) : 'Lancamentos', forn: 'Fornecedores', orc: 'Orcamento ' + (UI.rep.oy || planYear()) }[f.v] || 'Relatorio';
+  const base = { resumo: 'Resumo', lanc: isExtrato(f) ? 'Extrato ' + accName(f.accs[0]) : 'Lancamentos', forn: 'Fornecedores', orc: 'Orcamento ' + (UI.rep.oy || planYear()), pat: 'Patrimonio' }[f.v] || 'Relatorio';
+  if (f.v === 'pat') return base + ' ' + patRange(f)[1];
   return f.v === 'orc' ? base : [base, f.terms.join(', '), f.ar ? AREAS[f.ar] : '', f.from + ' a ' + f.to].filter(Boolean).join(' ');
 }
 // planilha do que o filtro mostra, num formato fixo que outros apps (ex.: o Ganadero) sabem ler.
@@ -4246,6 +4293,7 @@ function repExportCsv(f){
   return '\ufeff' + lines.join('\r\n');
 }
 function exportReport(){
+  if (repState().v === 'pat') return toast('O patrimônio não vai para a planilha. Use Imprimir / PDF.');
   const f = repState(), n = repExportRows(f).length;
   if (!n) return toast('Nada para exportar com esses filtros (só lançamentos efetivados entram na planilha).');
   download(`minhas-contas-${[f.ar ? AREAS[f.ar] : '', f.terms.join(' '), f.from + '_a_' + f.to].filter(Boolean).join(' ').replace(/[\/:*?"<>|]+/g, '-')}.csv`, repExportCsv(f), 'text/csv');
@@ -4270,10 +4318,10 @@ function vReport(){
   if (!UI.rep.oy || !yrs.includes(String(UI.rep.oy))) UI.rep.oy = String(planYear());
   const ctl = `<div class="drill-head no-print">${UI.drill === 'rel' ? '<button class="btn" data-act="drillback">‹ Voltar</button>' : ''}
       <div class="drill-t"><h2>Relatórios</h2><div class="muted">toque numa linha para ver os lançamentos e num lançamento para editar</div></div>
-      <span class="row rep-btns"><button class="btn" data-act="repcsv" title="Planilha do que está filtrado (lançamentos efetivados), para Excel ou para importar no Ganadero">⬇ Exportar planilha (.csv)</button><button class="btn primary" data-act="repprint">🖨 Imprimir / Salvar PDF</button></span></div>
+      <span class="row rep-btns">${f.v === 'pat' ? '' : `<button class="btn" data-act="repcsv" title="Planilha do que está filtrado (lançamentos efetivados), para Excel ou para importar no Ganadero">⬇ Exportar planilha (.csv)</button>`}<button class="btn primary" data-act="repprint">🖨 Imprimir / Salvar PDF</button></span></div>
     ${repControls(f)}
     ${f.v === 'orc' ? `<div class="row rep-ctl no-print"><select data-act="roy">${yrs.map(y => `<option value="${y}"${y === String(UI.rep.oy) ? ' selected' : ''}>${y}</option>`).join('')}</select></div>` : ''}`;
-  const body = f.v === 'lanc' ? repLanc(f) : f.v === 'forn' ? repFornV(f) : f.v === 'orc' ? repBudget(String(UI.rep.oy)) : repResumo(f);
+  const body = f.v === 'lanc' ? repLanc(f) : f.v === 'forn' ? repFornV(f) : f.v === 'orc' ? repBudget(String(UI.rep.oy)) : f.v === 'pat' ? repPat(f) : repResumo(f);
   return ctl + `<div class="paper-wrap">${body}</div>
     <p class="muted no-print rep-tip">No iPhone: toque em Imprimir, depois em Compartilhar (ou abra os dedos sobre a prévia) e escolha Salvar em Arquivos. No computador: escolha "Salvar como PDF" no destino.</p>`;
 }
