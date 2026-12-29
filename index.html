@@ -2553,7 +2553,7 @@ function openNew(){
     if (d && !draft.touched.desc){ f.desc.value = d; got.push('“' + d + '”'); }
     // categoria: o que o app já aprendeu sobre esse nome
     if (f.desc.value && !f.cat.value){
-      const amt = (f.tipo.value === 'receita' ? 1 : -1) * (num(f.valor.value) || 1);
+      const amt = (f.tipo.value === 'receita' ? 1 : -1) * (parseBR(f.valor.value) || 1);
       const { key, generic } = txKey(f.desc.value, '', amt);
       const r = classifyWith(S, { desc: f.desc.value, amount: amt, key, generic });
       const c = r.categoryId || r.suggestedId;
@@ -2637,7 +2637,7 @@ function openNew(){
   };
   dlg.addEventListener('close', () => { if (rec) rec.stop(); }, { once: true });
   const note = () => {
-    const rep = f.rep.value, n = +f.n.value || 2, v = Math.abs(num(f.valor.value)) || 0;
+    const rep = f.rep.value, n = +f.n.value || 2, v = Math.abs(parseBR(f.valor.value)) || 0;
     f.querySelector('#nwrap').hidden = rep === '1' || rep === 'fixa';
     let s = 'Quando o extrato do banco chegar, o app reconhece este lançamento pelo valor e pela data e concilia sozinho.';
     if (rep === 'parc') s = `${n} parcelas de ${money(v)} (total ${money(v * n)}), uma por mês a partir da data. Informe o valor de cada parcela.`;
@@ -2709,7 +2709,7 @@ function openNew(){
   f.querySelectorAll('[name=tipo]').forEach(x => x.addEventListener('change', () => { if (sp.on){ sp.rows.forEach(r => r.c = ''); drawSplit(); } setMode(); }));
   f.onsubmit = e => {
     e.preventDefault();
-    const v = Math.abs(num(f.valor.value));
+    const v = Math.abs(parseBR(f.valor.value));
     if (!v){ f.valor.focus(); return toast('Informe um valor.'); }
     if (f.tipo.value === 'transf'){
       if (f.rep.value === 'fixa') return toast('Fixa mensal é para receita ou despesa. Para transferência, use "Todo mês, por X meses".');
@@ -2968,7 +2968,7 @@ function openEdit(id){
   });
   const ptUpd = () => {
     if (!isSch) return;
-    const tot = Math.abs(num(f.valor.value)) || 0, pv = Math.abs(num(f.ptv.value)) || 0, rec = sgn() > 0;
+    const tot = Math.abs(parseBR(f.valor.value)) || 0, pv = Math.abs(parseBR(f.ptv.value)) || 0, rec = sgn() > 0;
     f.querySelector('#ptlbl').textContent = rec ? 'Recebi' : 'Paguei';
     f.querySelectorAll('.ptverb').forEach((el, i) => el.textContent = rec ? (i ? 'recebida' : 'Recebido') : (i ? 'paga' : 'Pago'));
     f.querySelector('#ptmsg').innerHTML = pv > 0 && pv < tot ? `${rec ? 'Recebido' : 'Pago'} agora <b>${money(pv)}</b> · fica previsto o restante de <b>${money(tot - pv)}</b>${f.ptrest.value ? ' para ' + fmtDate(f.ptrest.value) : ' (escolha a data)'}.`
@@ -2999,9 +2999,9 @@ function openEdit(id){
     const ws = wantSplit; wantSplit = false;
     const desc = f.desc.value.trim(); if (!desc){ f.desc.focus(); return toast('Informe a descrição.'); }
     let cat = f.cat.value; if (cat === '__new') cat = '';
-    const ptOn = isSch && !f.querySelector('#ptbox').hidden && Math.abs(num(f.ptv.value)) > 0;
+    const ptOn = isSch && !f.querySelector('#ptbox').hidden && Math.abs(parseBR(f.ptv.value)) > 0;
     if (ptOn){
-      const tot = Math.abs(num(f.valor.value)), pv = Math.abs(num(f.ptv.value));
+      const tot = Math.abs(parseBR(f.valor.value)), pv = Math.abs(parseBR(f.ptv.value));
       if (!(pv < tot)) return toast('A parte precisa ser menor que o total do previsto.');
       if (!f.ptd.value) return toast('Informe a data em que ' + (sgn() > 0 ? 'recebeu.' : 'pagou.'));
       if (!f.ptrest.value){ f.ptrest.focus(); return toast('Escolha a data para o restante.'); }
@@ -3009,14 +3009,14 @@ function openEdit(id){
     }
     let ptBank = null;
     if (ptOn){
-      const pv = round2(sgn() * Math.abs(num(f.ptv.value)));
+      const pv = round2(sgn() * Math.abs(parseBR(f.ptv.value)));
       ptBank = S.transactions.filter(x => isBankTx(x) && Math.abs(x.amount - pv) < 0.005 && dayDiff(x.date, f.ptd.value) <= 3 && !x.partOf).sort((x, y) => dayDiff(x.date, f.ptd.value) - dayDiff(y.date, f.ptd.value))[0] || null;
       if (ptBank && !confirm(`Este valor já está no extrato:\n${fmtDate(ptBank.date)} · ${ptBank.desc} · ${accName(ptBank.accountId)} · ${money(ptBank.amount)}\n\nÉ esse o dinheiro ${sgn() > 0 ? 'recebido' : 'pago'}?\nOK = usar esse lançamento do extrato (não cria outro, para não contar duas vezes).\nCancelar = é outro: criar um lançamento novo.`)) ptBank = null;
     }
-    { const na = bank ? t.amount : round2(sgn() * Math.abs(num(f.valor.value)));
+    { const na = bank ? t.amount : round2(sgn() * Math.abs(parseBR(f.valor.value)));
       if (!(t.splits && !unsplit) && cat && na && kindOff(cat, na) && (cat !== t.categoryId || na !== t.amount) && !confirm(mismatchMsg(cat, na))) return; }
     if (!bank){
-      const v = Math.abs(num(f.valor.value)); if (!v){ f.valor.focus(); return toast('Informe um valor.'); }
+      const v = Math.abs(parseBR(f.valor.value)); if (!v){ f.valor.focus(); return toast('Informe um valor.'); }
       if (!f.data.value) return toast('Informe a data.');
       if (!S.accounts[f.conta.value]) return toast('Escolha a conta.');
       const amount = round2(sgn() * v);
@@ -3041,7 +3041,7 @@ function openEdit(id){
     if (!isSch && unsplit && !catChanged && t.categoryId) t.status = 'manual';
     let nf = 0, ptMsg = '';
     if (ptOn){
-      const pv = round2(sgn() * Math.abs(num(f.ptv.value))), tot = t.amount, rest = round2(tot - pv), k = pv / tot;
+      const pv = round2(sgn() * Math.abs(parseBR(f.ptv.value))), tot = t.amount, rest = round2(tot - pv), k = pv / tot;
       const stamp = Date.now().toString(36), desc2 = t.desc + ' (parcial)', { key, generic } = txKey(desc2, '', pv);
       const sp = t.splits && t.splits.length > 1 ? t.splits.map(p => ({ ...p, amount: round2(p.amount * k) })) : null;
       if (sp) sp[0].amount = round2(sp[0].amount + pv - sp.reduce((a, p) => a + p.amount, 0));
@@ -4973,7 +4973,7 @@ main.addEventListener('click', e => {
   }
   else if (a === 'setbal'){
     const ac = S.accounts[id]; if (!ac) return;
-    const v = num(prompt(`Saldo de hoje em "${ac.name}" (como aparece no app do banco). Use sinal de menos se estiver negativo:`, ac.balance != null ? String(ac.balance).replace('.', ',') : ''));
+    const v = parseBR(prompt(`Saldo de hoje em "${ac.name}" (como aparece no app do banco). Use sinal de menos se estiver negativo:`, ac.balance != null ? String(ac.balance).replace('.', ',') : ''));
     if (isNaN(v)) return;
     ac.balance = v; ac.balanceDate = todayStr();
     if (ac.opening == null) ac.opening = round2(v - sumBankUpTo(id, ac.balanceDate));
