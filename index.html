@@ -163,6 +163,24 @@ select:focus,input:focus{outline:2px solid color-mix(in srgb,var(--accent) 45%,t
 .fill.pend{background:repeating-linear-gradient(45deg,var(--text-3) 0 2px,transparent 2px 5px)}
 .catrow .val{text-align:right;min-width:140px}
 .plan-map td{padding:4px 8px 4px 0;font-size:13px}
+.patcard{display:flex;align-items:center;gap:14px;flex-wrap:wrap;cursor:pointer;margin-bottom:18px}
+.patcard .pv{font-size:22px;font-weight:700}
+.patcard .ps{flex:1;min-width:0;font-size:13px}
+.patcard .pgo{font-size:24px;opacity:.6}
+.pat-top{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.pat-top>div{background:var(--surface-2,rgba(255,255,255,.04));border:1px solid var(--border);border-radius:12px;padding:10px 12px;min-width:0}
+.pat-top b{font-size:18px;display:block;overflow:hidden;text-overflow:ellipsis}
+.pat-g{font-weight:600;margin:12px 0 4px;display:flex;justify-content:space-between;gap:8px}
+.pat-bars{display:flex;flex-direction:row-reverse;gap:4px;align-items:stretch;height:150px;overflow-x:auto;padding-bottom:2px}
+.pb{flex:1 0 22px;display:flex;flex-direction:column;align-items:center;min-width:22px}
+.pb-col{flex:1;width:100%;display:flex;align-items:flex-end}
+.pb-bar{width:100%;background:var(--s1);border-radius:5px 5px 0 0;min-height:2px}
+.pb-bar.n{background:#ff6b6b}
+.pb-l{font-size:10px;color:var(--muted,#8aa);text-align:center;line-height:1.15;margin-top:3px;min-height:24px}
+.pat-calc{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pat-calc input{width:130px}
+.warn-t{background:var(--warn-bg);color:var(--warn-ink)}
+@media (max-width:520px){.pat-top{grid-template-columns:1fr}.pat-top b{font-size:17px}}
 .cat-off input[type=text]{opacity:.5;text-decoration:line-through}
 .plan summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:13.5px}
 .nowrap{white-space:nowrap;display:inline-flex;gap:6px;align-items:center}
@@ -1245,7 +1263,7 @@ function fresh(){
     rules: DEFAULT_RULES.map(([text, categoryId], i) => ({ id: 'r' + i, text, categoryId })) };
 }
 function upgrade(d){
-  d.accountMap ||= {}; d.scheduled ||= []; d.fixas ||= []; d.hints ||= {}; d.learned ||= {}; d.rules ||= []; d.accounts ||= {}; d.areas ||= {}; d.catAlias ||= {}; d.prefs ||= {}; d.prefs.budgets ||= {};  // orçamento fica nas preferências: versões antigas do app preservam o registro inteiro ao sincronizar
+  d.accountMap ||= {}; d.scheduled ||= []; d.fixas ||= []; d.hints ||= {}; d.learned ||= {}; d.rules ||= []; d.accounts ||= {}; d.areas ||= {}; d.catAlias ||= {}; d.prefs ||= {}; d.prefs.budgets ||= {}; d.prefs.pat ||= { items: [] };  // orçamento fica nas preferências: versões antigas do app preservam o registro inteiro ao sincronizar
   // pagamento da fatura dentro do PDF do cartão também é "não conta no resumo"
   if (d.categories && d.categories.some(c => c.id === 'fatura') && !d.rules.some(r => r.text === 'DEB AUTOM DE FATURA')) d.rules.push({ id: 'rfat', text: 'DEB AUTOM DE FATURA', categoryId: 'fatura' });
   return d;
@@ -3277,6 +3295,129 @@ function vNow(){
       <div class="hstat main clk" data-act="drill" data-k="sobra" role="button" tabindex="0" title="Ver detalhes"><div class="l">Deve sobrar em 30 dias</div><div class="v num ${accs.length ? cls(sobra) : ''}">${accs.length ? money(sobra) : '—'}</div><div class="s">saldo + a receber − a pagar</div></div>
     </div></div>`;
 }
+// ==PATRIMONIO== quanto você tem, quanto deve e como evolui. Contas do app entram sozinhas (saldo);
+// bens, investimentos, empresas e dívidas são itens que você informa, com histórico de valores.
+// Fica em S.prefs.pat (como o orçamento): versões antigas do app preservam o registro inteiro ao sincronizar.
+const PAT_G = {  // grupo: [nome, lado, dias até avisar que está desatualizado]
+  inv: ['Investimentos', 'tenho', 60], imo: ['Imóveis', 'tenho', 183], vei: ['Veículos', 'tenho', 183], emp: ['Empresas', 'tenho', 183],
+  bem: ['Outros bens', 'tenho', 183], rec: ['Valores a receber', 'tenho', 60],
+  fin: ['Financiamentos', 'devo', 60], cons: ['Consórcios', 'devo', 60], div: ['Outras dívidas', 'devo', 60],
+};
+// valor digitado: "95.000" é noventa e cinco mil (ponto de milhar sem vírgula), não 95
+const numTyped = v => { const t = String(v || '').trim().replace(/\s|R\$/g, ''); return /^-?\d{1,3}(\.\d{3})+$/.test(t) ? num(t.replace(/\./g, '')) : num(t); };
+const patItems = () => (S.prefs.pat ||= { items: [] }).items;
+const patEntry = (it, d) => { let e = null; for (const h of it.hist) if (h.d <= d && (!e || h.d >= e.d)) e = h; return e; };
+const patLast = it => it.hist.reduce((e, h) => !e || h.d > e.d ? h : e, null);
+// saldo de uma conta no fim de um dia (mesma conta do extrato da conta); null se o app não sabe
+const accBalAt = (a, d) => a.balance != null && a.balanceDate ? round2(a.balance + sumUpTo(a.id, d) - sumUpTo(a.id, a.balanceDate))
+  : a.src === 'manual' ? round2((a.opening || 0) + sumUpTo(a.id, d)) : null;
+function patSnap(d){
+  const tdy = todayStr(), rows = [];
+  if (d >= tdy) for (const x of liveAccs()) rows.push({ acc: x.a, v: x.now });
+  else for (const a of Object.values(S.accounts)){ const v = accBalAt(a, d); if (v != null && S.transactions.some(t => t.accountId === a.id && t.date <= d)) rows.push({ acc: a, v }); }
+  let tenho = 0, devo = 0;
+  for (const r of rows){ if (r.v >= 0) tenho += r.v; else devo -= r.v; }
+  for (const it of patItems()){ const e = patEntry(it, d); if (!e) continue; rows.push({ it, v: e.v, e }); if ((PAT_G[it.grp] || [])[1] === 'devo') devo += e.v; else tenho += e.v; }
+  return { rows, tenho: round2(tenho), devo: round2(devo), liq: round2(tenho - devo) };
+}
+const monthEnd = m => addDays(addMonths(m + '-01', 1), -1);
+function patSeries(all){
+  const cm = curMonth(), dates = S.transactions.map(t => t.date).concat(patItems().flatMap(it => it.hist.map(h => h.d))).filter(Boolean).sort();
+  let m = dates.length ? dates[0].slice(0, 7) : cm; if (!all){ const m12 = addMonths(cm + '-01', -11).slice(0, 7); if (m < m12) m = m12; }
+  const out = [];
+  for (; m <= cm; m = addMonths(m + '-01', 1).slice(0, 7)) out.push({ m, ...patSnap(m === cm ? todayStr() : monthEnd(m)) });
+  return out;
+}
+function vPatCard(){
+  const now = patSnap(todayStr()), prev = patSnap(monthEnd(addMonths(curMonth() + '-01', -1).slice(0, 7))), dv = round2(now.liq - prev.liq), n = patItems().length;
+  return `<div class="card patcard clk" data-act="drill" data-k="pat" role="button" tabindex="0" title="Ver patrimônio">
+    <div><div class="muted">Patrimônio líquido</div><div class="pv num ${now.liq < 0 ? 'neg' : ''}">${money(now.liq)}</div></div>
+    <div class="ps muted">${n ? `Tenho ${money(now.tenho)} · Devo ${money(now.devo)}${dv ? ` · <span class="${dv < 0 ? 'neg' : 'pos'}">${dv > 0 ? '+' : ''}${money(dv)}</span> no mês` : ''}` : 'Só as contas por enquanto. Toque para cadastrar bens, investimentos e dívidas.'}</div>
+    <span class="pgo">›</span></div>`;
+}
+function vPat(){
+  const tdy = todayStr(), now = patSnap(tdy), ser = patSeries(UI.patAll), max = Math.max(1, ...ser.map(x => Math.abs(x.liq)));
+  const noBal = Object.values(S.accounts).filter(a => a.balance == null && a.src !== 'manual');
+  const itemRow = r => {
+    if (r.acc) return `<tr><td>${esc(r.acc.name)}<div class="muted">saldo da conta no app · automático</div></td><td class="r num">${money(Math.abs(r.v))}</td></tr>`;
+    const last = patLast(r.it), g = PAT_G[r.it.grp] || PAT_G.bem, old = last && dayDiff(last.d, tdy) > g[2];
+    return `<tr class="erow" data-act="patedit" data-id="${esc(r.it.id)}"><td>${esc(r.it.name)}<div class="muted">atualizado em ${fmtDate(last.d)}${last.est ? ' · estimativa' : ''}${old ? ' · <span class="tag warn-t">desatualizado</span>' : ''}</div></td><td class="r num">${money(r.v)}</td></tr>`;
+  };
+  const side = (lado, title, total) => {
+    const auto = now.rows.filter(r => r.acc && (lado === 'tenho' ? r.v >= 0 : r.v < 0));
+    const groups = [[lado === 'tenho' ? 'Dinheiro nas contas' : 'Cheque especial e cartão', auto]].concat(Object.entries(PAT_G).filter(([, g]) => g[1] === lado).map(([k, g]) => [g[0], now.rows.filter(r => r.it && r.it.grp === k)]));
+    return `<div class="card"><div class="card-head"><h2>${title}</h2><span class="num" style="font-weight:700">${money(total)}</span></div>
+      ${groups.filter(([, rs]) => rs.length).map(([n, rs]) => `<div class="pat-g">${esc(n)} <span class="muted num">${money(rs.reduce((x, r) => x + Math.abs(r.v), 0))}</span></div><table class="stack">${rs.map(itemRow).join('')}</table>`).join('') || '<p class="muted">Nada ainda.</p>'}</div>`;
+  };
+  const future = patItems().filter(it => !patEntry(it, tdy));
+  return `<div class="drill-head"><button class="btn" data-act="drillback">‹ Voltar</button>
+      <div class="drill-t"><h2>Patrimônio</h2><div class="muted">hoje, ${fmtDate(tdy)}</div></div><div class="drill-v num ${now.liq < 0 ? 'neg' : ''}">${money(now.liq)}</div></div>
+    <div class="pat-top"><div><div class="muted">Tenho</div><b class="num">${money(now.tenho)}</b></div><div><div class="muted">Devo</div><b class="num">${money(now.devo)}</b></div><div><div class="muted">Patrimônio líquido</div><b class="num ${now.liq < 0 ? 'neg' : 'pos'}">${money(now.liq)}</b></div></div>
+    <div class="row" style="margin:0 0 14px"><button class="btn primary" data-act="patadd">+ Adicionar bem, investimento ou dívida</button></div>
+    <div class="card"><div class="card-head"><h2>Evolução</h2><span class="segb"><button class="${UI.patAll ? '' : 'on'}" data-act="patall" data-v="">12 meses</button><button class="${UI.patAll ? 'on' : ''}" data-act="patall" data-v="1">Tudo</button></span></div>
+      <div class="pat-bars">${ser.slice().reverse().map(x => `<div class="pb" title="${monthLabel(x.m)}: ${money(x.liq)} (tenho ${money(x.tenho)} · devo ${money(x.devo)})"><div class="pb-col"><div class="pb-bar ${x.liq < 0 ? 'n' : ''}" style="height:${(Math.abs(x.liq) / max * 100).toFixed(1)}%"></div></div><div class="pb-l">${MES[+x.m.slice(5) - 1]}${x.m.endsWith('-01') || x === ser[0] ? '<br>' + x.m.slice(2, 4) : ''}</div></div>`).join('')}</div>
+      <p class="hint" style="margin:8px 0 0">Patrimônio líquido no fim de cada mês (o mês atual é hoje). Um item entra a partir da data do primeiro valor informado. Barras vermelhas: devia mais do que tinha.</p></div>
+    <div class="grid2">${side('tenho', 'Tenho', now.tenho)}${side('devo', 'Devo', now.devo)}</div>
+    ${future.length ? `<p class="hint">${future.length} item(ns) com valor só a partir de uma data futura: ${future.map(it => esc(it.name)).join(', ')}.</p>` : ''}
+    ${noBal.length ? `<p class="hint">Sem saldo no app (não entram sozinhas): ${noBal.map(a => esc(a.name)).join(', ')}. Se for investimento, cadastre como item em Investimentos e atualize o valor de vez em quando.</p>` : ''}`;
+}
+// sugestões de nome a partir dos seus dados (nada fixo no código)
+function patSuggest(){
+  const out = new Set(['Casa', 'Terreno', 'Apartamento', 'Financiamento imobiliário']);
+  for (const a of Object.values(S.accounts)) if (a.balance == null && a.src !== 'manual' && a.type !== 'cartao') out.add(a.name);
+  for (const c of S.categories){ const p = splitPath(catName(c.id)); if (p[0] === 'Próprio' && p[1] === 'Transporte e veículos') out.add(p.length > 3 ? p[2] : c.name); if (p[1] === 'Investimentos e aquisições' && /cons[óo]rcio|financ/i.test(c.name)) out.add(c.name); }
+  for (const n of CC_NAMES) if (n !== CC.pessoal) out.add(n);
+  ['Outros', 'Estacionamento e pedágio', 'Uber / apps'].forEach(x => out.delete(x));
+  return [...out];
+}
+function openPat(id){
+  const it = id && patItems().find(x => x.id === id), tdy = todayStr(), dlg = $('#dlg');
+  const hist = it ? it.hist.slice().sort((a, b) => b.d.localeCompare(a.d)) : [];
+  const draw = grp => {
+    return `<form id="fpat"><h2>${it ? esc(it.name) : 'Adicionar ao patrimônio'}</h2>
+      <div class="two"><label>Grupo<select name="grp">${Object.entries(PAT_G).map(([k, g]) => `<option value="${k}"${k === grp ? ' selected' : ''}>${g[1] === 'devo' ? 'Devo · ' : 'Tenho · '}${g[0]}</option>`).join('')}</select></label>
+        <label>Nome<input type="text" name="nome" list="patsug" value="${it ? esc(it.name) : ''}" required autocomplete="off" placeholder="Ex.: Casa, Trailblazer…"></label></div>
+      <datalist id="patsug">${patSuggest().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div class="two"><label>${it ? 'Novo valor' : 'Valor'} (R$)<input type="text" name="valor" inputmode="decimal" ${it ? '' : 'required'} placeholder="${it ? 'deixe vazio para só renomear' : '0,00'}"></label>
+        <label>Valor em qual data<input type="date" name="data" value="${tdy}" required></label></div>
+      <div class="pat-calc" ${['fin', 'cons'].includes(grp) ? '' : 'hidden'}><span class="muted">Sem o saldo devedor? Estime:</span>
+        <input type="number" name="np" min="1" inputmode="numeric" placeholder="parcelas restantes"> × <input type="text" name="vp" inputmode="decimal" placeholder="valor da parcela"> <button type="button" class="btn small" data-x="calc">Calcular</button></div>
+      <p class="hint" style="margin:0">${['fin', 'cons'].includes(grp) ? 'Use o saldo devedor do banco ou do contrato. Parcelas × valor é uma estimativa (ignora juros e reajustes).' : grp === 'vei' ? 'Ex.: valor da tabela FIPE. O app avisa quando passar de 6 meses sem atualizar.' : grp === 'emp' ? 'O valor que você estima para a sua participação na empresa.' : 'Informe um valor de uma data passada para a evolução começar de lá.'}</p>
+      ${hist.length ? `<div><b>Histórico</b><table class="stack">${hist.map(h => `<tr><td class="num">${fmtDate(h.d)}</td><td class="r num">${money(h.v)}${h.est ? ' <span class="muted">(estimativa)</span>' : ''}</td><td style="width:1%"><button type="button" class="btn small danger" data-x="hdel" data-d="${h.d}" title="Apagar este valor">✕</button></td></tr>`).join('')}</table></div>` : ''}
+      <div class="row" style="justify-content:space-between">${it ? '<button type="button" class="btn danger" data-x="del">Apagar item</button>' : '<span></span>'}<span class="row" style="gap:8px"><button type="button" class="btn" data-x="close">Cancelar</button><button class="btn primary">Salvar</button></span></div></form>`;
+  };
+  let est = false;
+  dlg.innerHTML = draw(it ? it.grp : 'inv');
+  dlg.onchange = e => { if (e.target.name === 'grp'){ const keep = Object.fromEntries([...dlg.querySelectorAll('input')].map(i => [i.name, i.value])); dlg.innerHTML = draw(e.target.value); for (const [k, v] of Object.entries(keep)) if (dlg.querySelector(`[name="${k}"]`)) dlg.querySelector(`[name="${k}"]`).value = v; } };
+  dlg.oninput = e => { if (e.target.name === 'valor') est = false; };
+  dlg.onclick = e => {
+    const x = e.target.closest('[data-x]'); if (!x) return; const f = $('#fpat');
+    if (x.dataset.x === 'close') dlg.close();
+    else if (x.dataset.x === 'calc'){ const n = +f.np.value, v = numTyped(f.vp.value); if (!(n > 0) || !(v > 0)) return toast('Informe as parcelas restantes e o valor da parcela.'); f.valor.value = String(round2(n * v)).replace('.', ','); est = true; }
+    else if (x.dataset.x === 'hdel'){
+      if (it.hist.length === 1) return toast('É o único valor. Para tirar o item, use "Apagar item".');
+      if (!confirm(`Apagar o valor de ${fmtDate(x.dataset.d)}?`)) return;
+      it.hist = it.hist.filter(h => h.d !== x.dataset.d); save(); render(); openPat(it.id);
+    }
+    else if (x.dataset.x === 'del'){
+      if (!confirm(`Apagar "${it.name}" e todo o histórico de valores dele?`)) return;
+      const done = undoable(); S.prefs.pat.items = patItems().filter(y => y !== it); save(); dlg.close(); render(); done(`"${it.name}" apagado do patrimônio.`);
+    }
+  };
+  dlg.onsubmit = e => {
+    e.preventDefault(); const f = e.target, name = f.nome.value.trim(), d = f.data.value, raw = f.valor.value.trim(), v = numTyped(raw);
+    if (!name || !d) return;
+    if (raw && !(v >= 0)) return toast('Valor inválido. Para dívida, informe o valor positivo (quanto você deve).');
+    if (!it && !raw) return toast('Informe o valor.');
+    const target = it || { id: 'p' + Date.now().toString(36), grp: f.grp.value, name, hist: [] };
+    target.name = name; target.grp = f.grp.value;
+    if (raw){ target.hist = target.hist.filter(h => h.d !== d); target.hist.push({ d, v, ...(est ? { est: 1 } : {}) }); target.hist.sort((a, b) => a.d.localeCompare(b.d)); }
+    if (!it) patItems().push(target);
+    save(); dlg.close(); render(); toast(it ? `"${name}" atualizado.` : `"${name}" adicionado ao patrimônio.`);
+  };
+  dlg.onclose = () => { dlg.oninput = dlg.onchange = dlg.onclick = dlg.onsubmit = dlg.onclose = null; };
+  dlg.showModal();
+}
 // ==DETALHE== cada card do Resumo abre a lista do que forma o número, com Voltar
 // ---------- extrato de uma conta no mês (aberto pelo detalhamento do saldo) ----------
 function vAccStatement(accId, m){
@@ -3356,6 +3497,7 @@ function vDrill(k){
   if (k === 'plano') return vPlan();
   if (k === 'rel') return vReport();
   if (k === 'acc') return vAccStatement(UI.drillAcc, UI.drillM || todayStr().slice(0, 7));
+  if (k === 'pat') return vPat();
   const tdy = todayStr(), d30 = addDays(tdy, 30);
   const head = (title, sub, total, cls) => `<div class="drill-head"><button class="btn" data-act="drillback">‹ Voltar</button>
     <div class="drill-t"><h2>${title}</h2><div class="muted">${sub}</div></div><div class="drill-v num ${cls}">${total}</div></div>`;
@@ -3467,6 +3609,7 @@ function vResumo(){
   const i = ms.indexOf(m);
   return `
     ${vNow()}
+    ${vPatCard()}
     <div class="mhead">
       <h2>Mês</h2>
       <button class="btn icon" data-act="mstep" data-d="1" ${i >= ms.length - 1 ? 'disabled' : ''} title="Mês anterior">‹</button>
@@ -4494,7 +4637,7 @@ function vSync(){
 function vContas(){
   const count = {}; S.transactions.forEach(t => { count[t.accountId] = (count[t.accountId] || 0) + 1; });
   const linked = {}; Object.values(S.accountMap).forEach(id => linked[id] = true);
-  return `<div class="card"><h2>Contas e cartões</h2>
+  return `${vPatCard()}<div class="card"><h2>Contas e cartões</h2>
       ${Object.values(S.accounts).length ? `<table class="stack"><tr><th>Nome</th><th>Tipo</th><th class="r">Lançamentos</th><th class="r">Saldo (banco)</th><th></th></tr>
       ${Object.values(S.accounts).map(a => `<tr><td class="c-d"><input type="text" value="${esc(a.name)}" data-act="accname" data-id="${esc(a.id)}" style="width:100%"></td><td class="muted">${a.type === 'cartao' ? 'Cartão' : 'Conta'}${a.src === 'mf' ? ' · Minhas Finanças' : ''}${linked[a.id] ? ' · ligada ao extrato' : ''}</td><td class="r num"><span class="mdate">Lançamentos: </span>${count[a.id] || 0}</td><td class="r num c-v">${a.balance != null ? money(a.balance) : '—'}</td><td><button class="btn small danger" data-act="accdel" data-id="${esc(a.id)}">Excluir</button></td></tr>`).join('')}</table>
       <p class="hint" style="margin-top:10px">O saldo vem do próprio extrato (OFX ou PDF do Santander). Por isso não é preciso cadastrar saldo inicial.</p>` : '<p class="muted">Nenhuma conta ainda.</p>'}
@@ -4725,6 +4868,9 @@ main.addEventListener('click', e => {
   else if (a === 'drill'){ UI.drillY = scrollY; UI.drill = b.dataset.k; history.pushState({ drill: UI.drill }, ''); render(); scrollTo(0, 0); }
   else if (a === 'accst'){ UI.drillAcc = id; UI.drillM = (UI.month && /^\d{4}-\d\d$/.test(UI.month) ? UI.month : todayStr().slice(0, 7)); UI.drill = 'acc'; history.pushState({ drill: 'acc', acc: id, m: UI.drillM }, ''); render(); scrollTo(0, 0); }
   else if (a === 'accm'){ if (b.dataset.m){ UI.drillM = b.dataset.m; history.replaceState({ drill: 'acc', acc: UI.drillAcc, m: UI.drillM }, ''); render(); } }
+  else if (a === 'patadd') openPat();
+  else if (a === 'patedit') openPat(id);
+  else if (a === 'patall'){ UI.patAll = !!b.dataset.v; render(); }
   else if (a === 'drillback'){ if (history.state && history.state.drill) history.back(); else closeDrill(); }
   else if (a === 'goto'){ UI.drill = null; UI.tab = b.dataset.tab; if (UI.tab === 'pend') UI.pm = b.dataset.pm || ''; render(); scrollTo(0, 0); }
   else if (a === 'toggle'){ UI.open.has(key) ? UI.open.delete(key) : UI.open.add(key); render(); }
