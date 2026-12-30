@@ -229,6 +229,9 @@ td.r,th.r{text-align:right}
 .g-head{display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:center;padding:12px 16px}
 @media (max-width:760px){.g-head{grid-template-columns:1fr auto}.g-act{grid-column:1/-1}}
 .g-act{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.pick-bar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:8px 0 2px;padding:10px 12px;border-radius:10px;background:var(--accent-2);border:1px solid var(--accent);font-size:14px}
+.pick-tr td{padding-top:0}.q-cat.on{outline:2px solid var(--accent);background:var(--accent-2)}
+.q-card{grid-template-columns:minmax(0,1fr)}.q-card>*{min-width:0;overflow-wrap:anywhere}.q-cat{min-width:0;overflow-wrap:anywhere}@media(max-width:700px){.q-cats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .g-act select{width:250px}
 .g-body{border-top:1px solid var(--border);padding:2px 16px 8px;background:var(--surface-2)}
 .g-body td{font-size:13px;background:transparent}
@@ -1574,7 +1577,7 @@ async function openAttachments(item){
 }
 // ==END ANEXOS==
 
-const UI = { area: S.prefs.area || 'tudo', tab: 'resumo', month: null, pm: '', budEdit: false, f: { month: '', acc: '', cat: '', q: '' }, open: new Set(), openG: new Set(), lq: '', qSkip: new Set() };
+const UI = { pick: {}, rDays: 1, area: S.prefs.area || 'tudo', tab: 'resumo', month: null, pm: '', budEdit: false, f: { month: '', acc: '', cat: '', q: '' }, open: new Set(), openG: new Set(), lq: '', qSkip: new Set() };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -2045,23 +2048,23 @@ const MIXED_MSG = k => `"${title(k)}" aparece em mais de uma categoria (ex.: os 
 function altCats(key, excl){ return Object.entries(keyHistory(key)).filter(([id]) => id !== excl && cat(id)).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([id]) => id); }
 const shortCat = id => splitPath(catName(id)).slice(-2).join(SEP);
 function assignGroup(key, catId){
-  let n = 0, gen = false;
-  for (const t of S.transactions) if (t.key === key && !t.categoryId){ t.categoryId = catId; t.status = 'manual'; t.suggestedId = null; n++; gen = t.generic; }
+  let n = 0, gen = false; const u = undoable(), at = Date.now();
+  for (const t of S.transactions) if (t.key === key && !t.categoryId){ t.categoryId = catId; t.status = 'manual'; t.suggestedId = null; t.catAt = at; n++; gen = t.generic; }
   const learned = !gen && learnKey({ key, generic: false }, catId);
   reapplyPending(); save(); render();
-  toast(`${n} lançamento(s) de "${title(key)}" → ${catName(catId)}.` + (learned ? ' Vou lembrar nas próximas importações.' : gen ? '' : ' ' + MIXED_MSG(key)));
+  u(`${n} lançamento(s) de "${title(key)}" → ${catName(catId)}.` + (learned ? ' Vou lembrar nas próximas importações.' : gen ? '' : ' ' + MIXED_MSG(key)));
 }
 function acceptAllSuggestions(){
-  let n = 0;
-  for (const t of S.transactions) if (!t.categoryId && t.suggestedId && (!UI.pm || t.date.startsWith(UI.pm)) && catOk(S, t.suggestedId)){
-    t.categoryId = t.suggestedId; t.status = 'manual'; t.suggestedId = null; learnKey(t, t.categoryId); n++;
-  }
+  const list = S.transactions.filter(t => !t.categoryId && t.suggestedId && (!UI.pm || t.date.startsWith(UI.pm)) && catOk(S, t.suggestedId));
+  if (!list.length || !confirm(`Classificar ${list.length} lançamento(s) pelas sugestões, de uma vez? Dá para desfazer logo em seguida e conferir depois em "Classificados recentemente".`)) return;
+  let n = 0; const u = undoable(), at = Date.now();
+  for (const t of list){ t.categoryId = t.suggestedId; t.status = 'manual'; t.suggestedId = null; t.catAt = at; learnKey(t, t.categoryId); n++; }
   reapplyPending(); save(); render();
-  toast(`${n} lançamento(s) classificados pelas sugestões.`);
+  u(`${n} lançamento(s) classificados pelas sugestões.`);
 }
 function setTxCat(id, catId, learn){
   const tx = S.transactions.find(t => t.id === id); if (!tx) return;
-  tx.categoryId = catId || null; tx.status = catId ? 'manual' : 'pendente'; delete tx.splits;
+  tx.categoryId = catId || null; tx.status = catId ? 'manual' : 'pendente'; delete tx.splits; if (catId) tx.catAt = Date.now();
   if (!catId || !learn || tx.generic){ save(); updateBadge(); return; }
   if (!learnKey(tx, catId)){ save(); updateBadge(); toast(MIXED_MSG(tx.key)); return; }
   S.transactions.filter(t => t.key === tx.key && !t.categoryId).forEach(t => { t.categoryId = catId; t.status = 'auto'; });
@@ -3498,6 +3501,7 @@ function vDrill(k){
   if (k === 'rel') return vReport();
   if (k === 'acc') return vAccStatement(UI.drillAcc, UI.drillM || todayStr().slice(0, 7));
   if (k === 'pat') return vPat();
+  if (k === 'recent') return vRecent();
   const tdy = todayStr(), d30 = addDays(tdy, 30);
   const head = (title, sub, total, cls) => `<div class="drill-head"><button class="btn" data-act="drillback">‹ Voltar</button>
     <div class="drill-t"><h2>${title}</h2><div class="muted">${sub}</div></div><div class="drill-v num ${cls}">${total}</div></div>`;
@@ -4408,7 +4412,61 @@ function pendingGroups(month){
 function txRow(t, placeholder){
   return `<tr><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(accName(t.accountId))}</div></td><td class="r num c-v ${amtCls(t.amount)}">${money(t.amount)}</td>
     <td class="r">${t.suggestedId ? `<button class="chip" data-act="txaccept" data-id="${esc(t.id)}" data-cat="${esc(t.suggestedId)}" title="${esc(catName(t.suggestedId))}">✓ ${esc(shortCat(t.suggestedId))}</button>` : ''}${t.generic ? '' : altCats(t.key, t.suggestedId).map(id => ` <button class="chip alt" data-act="txaccept" data-id="${esc(t.id)}" data-cat="${esc(id)}" title="${esc(catName(id))}">${esc(shortCat(id))}</button>`).join('')}</td>
-    <td class="r"><span class="nowrap"><select data-act="tcat" data-id="${esc(t.id)}" data-amt="${t.amount}">${catOptions(null, t.amount, placeholder)}</select> <button class="btn small icon" data-act="split" data-id="${esc(t.id)}" title="Ratear em mais de uma categoria">✂</button></span></td></tr>`;
+    <td class="r"><span class="nowrap"><select data-act="tcat" data-id="${esc(t.id)}" data-amt="${t.amount}">${catOptions(pickVal('T|' + t.id), t.amount, placeholder)}</select> <button class="btn small icon" data-act="split" data-id="${esc(t.id)}" title="Ratear em mais de uma categoria">✂</button></span></td></tr>` + (UI.pick['T|' + t.id] ? `<tr class="pick-tr"><td colspan="4">${pickBar('T|' + t.id, 1)}</td></tr>` : '');
+}
+// ---------- escolher e confirmar: nada é gravado sem o toque em Confirmar ----------
+// chave: 'K|' + fornecedor (vale para o grupo todo) ou 'T|' + id (só aquele lançamento)
+function pickSet(k, c, learn){ if (!cat(c)) return; UI.pick[k] = { c, learn: !!learn }; const y = scrollY; render(); scrollTo(0, y); }
+function pickBar(k, n){
+  const p = UI.pick[k]; if (!p || !cat(p.c)) return '';
+  return `<div class="pick-bar"><span>Vai para <b>${esc(catName(p.c))}</b>${n > 1 ? ` · <b>${n} lançamentos</b>` : ''}</span>
+    <span class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn small" data-act="pkno" data-k="${esc(k)}">Cancelar</button><button class="btn small primary" data-act="pkok" data-k="${esc(k)}">✓ Confirmar</button></span></div>`;
+}
+const pickVal = k => (UI.pick[k] && cat(UI.pick[k].c)) ? UI.pick[k].c : null;
+function pickOk(k){
+  const p = UI.pick[k]; delete UI.pick[k]; if (!p || !cat(p.c)) return render();
+  if (UI.quick){ UI.qSkip ||= new Set(); quickAssign(k, p.c); scrollTo(0, 0); return; }
+  if (k.startsWith('K|')) return assignGroup(k.slice(2), p.c);
+  const id = k.slice(2), t = S.transactions.find(x => x.id === id); if (!t) return render();
+  const u = undoable(), y = scrollY; setTxCat(id, p.c, p.learn); reapplyPending(); save(); render(); scrollTo(0, y);
+  u(`"${t.desc}" → ${catName(p.c)}.`);
+}
+// ---------- classificados recentemente (para conferir e corrigir) ----------
+// hora da classificação: a anotada ao classificar (catAt) ou, para o que é de antes, a hora da última alteração guardada para a sincronização
+function recentBatches(){
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const since = UI.rDays === 1 ? d0.getTime() : d0.getTime() - (UI.rDays - 1) * 864e5, st = SY.meta.stamps || {}, by = new Map();
+  for (const t of S.transactions){
+    const c = t.categoryId || (t.splits && t.splits.length ? '__split' : ''); if (!c) continue;
+    const at = Math.max(t.catAt || 0, st['tx:' + t.id] || 0); if (at < since || at <= 1) continue;
+    const k = at + '|' + c + '|' + (t.generic ? 'T' + t.id : t.key);
+    const b = by.get(k) || { at, c, key: t.generic ? '' : t.key, name: t.generic ? t.desc : title(t.key), txs: [], tot: 0 };
+    b.txs.push(t); b.tot += t.amount; by.set(k, b);
+  }
+  const byApp = b => b.txs.every(t => t.status === 'auto' || t.status === 'regra') ? 1 : 0;
+  return [...by.values()].sort((a, b) => b.at - a.at || byApp(a) - byApp(b));
+}
+function vRecent(){
+  const bs = UI.rBatches = recentBatches(), n = bs.reduce((s, b) => s + b.txs.length, 0);
+  const hm = at => { const d = new Date(at); return fmtDate(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  return `<div class="drill-head"><button class="btn" data-act="drillback">‹ Voltar</button>
+      <div class="drill-t"><h2>Classificados recentemente</h2><div class="muted">${n} lançamento(s), do mais recente para o mais antigo</div></div></div>
+    <div class="row" style="margin:0 0 12px;gap:10px;flex-wrap:wrap"><span class="segb">${[[1, 'Hoje'], [3, '3 dias'], [7, '7 dias'], [30, '30 dias']].map(([d, l]) => `<button class="${UI.rDays === d ? 'on' : ''}" data-act="rdays" data-v="${d}">${l}</button>`).join('')}</span></div>
+    <p class="hint">Cada bloco é uma classificação. Para corrigir o bloco inteiro, escolha a categoria certa nele (o app passa a lembrar a nova). Para corrigir um só, toque no lançamento.</p>
+    ${bs.map((b, i) => `<div class="group">
+      <div class="g-head"><div><b>${esc(b.name)}</b><div class="muted">${hm(b.at)} · ${b.txs.length} lançamento(s) → <b>${b.c === '__split' ? 'dividido em categorias' : esc(catName(b.c))}</b>${b.txs.every(t => t.status === 'auto' || t.status === 'regra') ? ' · <span class="tag">o app classificou sozinho</span>' : ''}</div></div>
+        <div class="num ${amtCls(b.tot)}" style="font-weight:600">${money(b.tot)}</div>
+        <div class="g-act">${b.c === '__split' ? '' : `<select data-act="rcat" data-i="${i}" data-amt="${b.tot}">${catOptions(b.c, b.tot)}</select>`}</div></div>
+      <div class="g-body"><table class="stack">${b.txs.slice(0, 50).map(t => `<tr class="erow" data-act="edit" data-id="${esc(t.id)}"><td class="num dcol">${fmtDate(t.date)}</td><td class="c-d">${esc(t.desc)}<div class="muted"><span class="mdate">${fmtDate(t.date)} · </span>${esc(accName(t.accountId))}</div></td><td class="r num c-v ${amtCls(t.amount)}">${money(t.amount)}</td></tr>`).join('')}</table>
+        ${b.txs.length > 50 ? `<p class="muted">e mais ${b.txs.length - 50}.</p>` : ''}</div></div>`).join('') || '<div class="card"><p class="muted">Nada classificado nesse período.</p></div>'}`;
+}
+function recentFix(i, c){
+  const b = (UI.rBatches || [])[i]; if (!b || !cat(c) || c === b.c) return;
+  const u = undoable(), at = Date.now();
+  for (const t of b.txs){ t.categoryId = c; t.status = 'manual'; t.suggestedId = null; t.catAt = at; delete t.splits; }
+  if (b.key) learnKey({ key: b.key, generic: false }, c);
+  save(); updateBadge(); const y = scrollY; render(); scrollTo(0, y);
+  u(`${b.txs.length} lançamento(s) de "${b.name}" → ${catName(c)}.`);
 }
 // ---------- classificar rápido: um item por vez, categorias como botões grandes ----------
 function quickItems(){
@@ -4435,7 +4493,7 @@ function quickAssign(qk, catId){
   const key = it.txs[0].key;
   UI.qUndo = { qk, snap: it.generic ? it.txs.map(t => [t.id, t.categoryId, t.status, t.suggestedId]) : S.transactions.filter(t => t.key === key && !t.categoryId).map(t => [t.id, t.categoryId, t.status, t.suggestedId]),
     key, learned: S.learned[key], hint: S.hints[key], name: it.generic ? it.txs[0].desc : title(key), cat: catId };
-  if (it.generic){ const t = it.txs[0]; t.categoryId = catId; t.status = 'manual'; t.suggestedId = null; reapplyPending(); save(); render(); updateBadge(); }
+  if (it.generic){ const u = undoable(), t = it.txs[0]; t.categoryId = catId; t.status = 'manual'; t.suggestedId = null; t.catAt = Date.now(); reapplyPending(); save(); render(); updateBadge(); u(`"${t.desc}" → ${catName(catId)}.`); }
   else assignGroup(key, catId);
 }
 function quickUndo(){
@@ -4449,7 +4507,7 @@ function quickUndo(){
 }
 function vQuick(){
   const all = quickItems(), left = all.filter(x => !UI.qSkip.has(x.qk));
-  const top = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><button class="btn" data-act="quickoff">‹ Ver a lista</button>
+  const top = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><span class="row" style="gap:8px"><button class="btn" data-act="quickoff">‹ Ver a lista</button><button class="btn" data-act="drill" data-k="recent" title="Classificados recentemente">🕘</button></span>
     <span class="muted">${all.length ? `Faltam <b>${all.reduce((s, x) => s + x.txs.length, 0)}</b> lançamento(s)${UI.qSkip.size ? ` · ${UI.qSkip.size} pulado(s)` : ''}` : ''}</span></div>`;
   const undo = UI.qUndo ? `<p class="muted q-undo">Último: “${esc(UI.qUndo.name)}” → ${esc(shortCat(UI.qUndo.cat))} <button class="link" data-act="qundo" style="font-weight:600">↶ Desfazer</button></p>` : '';
   if (!left.length) return top + `<div class="card"><h2>${all.length ? 'Você passou por todos' : 'Tudo classificado ✓'}</h2>
@@ -4467,8 +4525,9 @@ function vQuick(){
     <div class="muted">${n > 1 ? `${n} lançamentos iguais · ${fmtDate(first.date)} a ${fmtDate(last.date)}` : fmtDate(t0.date)} · ${esc(accName(t0.accountId))}</div>
     ${ex.length && (n > 1 || ex[0] !== nameT) ? `<div class="muted q-ex">${ex.map(d => '“' + esc(d) + '”').join(' · ')}</div>` : ''}
     ${it.generic ? '<div class="muted q-ex">O banco não informa para quem foi: este vale só para este lançamento.</div>' : n > 1 ? '<div class="muted q-ex">A categoria vale para todos e o app lembra nas próximas importações.</div>' : ''}
-    <div class="q-cats">${cats.map((id, i) => `<button class="q-cat${i === 0 && id === it.sug ? ' sug' : ''}" data-act="qpick" data-qk="${esc(it.qk)}" data-cat="${esc(id)}"><span>${i === 0 && id === it.sug ? '✓ sugestão' : '&nbsp;'}</span>${esc(shortCat(id))}</button>`).join('')}</div>
-    <div class="q-more"><select ${it.generic ? `data-act="tcat" data-id="${esc(it.id)}"` : `data-act="gcat" data-key="${esc(it.key)}"`} data-amt="${it.total}">${catOptions(null, it.total, 'Outra categoria…')}</select>
+    <div class="q-cats">${cats.map((id, i) => `<button class="q-cat${i === 0 && id === it.sug ? ' sug' : ''}${pickVal(it.qk) === id ? ' on' : ''}" data-act="qpick" data-qk="${esc(it.qk)}" data-cat="${esc(id)}"><span>${i === 0 && id === it.sug ? '✓ sugestão' : '&nbsp;'}</span>${esc(shortCat(id))}</button>`).join('')}</div>
+    ${pickBar(it.qk, n)}
+    <div class="q-more"><select ${it.generic ? `data-act="tcat" data-id="${esc(it.id)}"` : `data-act="gcat" data-key="${esc(it.key)}"`} data-amt="${it.total}">${catOptions(pickVal(it.qk), it.total, 'Outra categoria…')}</select>
       ${n === 1 ? `<button class="btn" data-act="split" data-id="${esc(t0.id)}">✂ Dividir</button>` : ''}
       <button class="btn" data-act="qskip" data-qk="${esc(it.qk)}">Pular</button></div>
   </div>` + undo;
@@ -4487,8 +4546,8 @@ function vPend(){
   return `<div class="row" style="margin-bottom:12px;justify-content:space-between">
       <div><div class="row" style="gap:8px;align-items:center"><b>${n} lançamento(s)</b> sem categoria em
         <select data-act="pmonth"><option value="">todos os meses</option>${Object.keys(pm).sort().reverse().map(x => `<option value="${x}"${x === UI.pm ? ' selected' : ''}>${monthLabel(x)} (${pm[x]})</option>`).join('')}</select></div>
-        <div class="muted">Escolha a categoria do grupo e todos os lançamentos dele são classificados${UI.pm ? ', inclusive os iguais de outros meses' : ''}. O app lembra nas próximas importações.</div></div>
-      <span class="row" style="gap:8px"><button class="btn primary" data-act="quickon">⚡ Classificar rápido</button>${sug ? `<button class="btn" data-act="acceptall">Aceitar as ${sug} sugestões</button>` : ''}</span>
+        <div class="muted">Escolha a categoria do grupo e confirme: todos os lançamentos dele são classificados${UI.pm ? ', inclusive os iguais de outros meses' : ''}. O app lembra nas próximas importações.</div></div>
+      <span class="row" style="gap:8px"><button class="btn primary" data-act="quickon">⚡ Classificar rápido</button><button class="btn" data-act="drill" data-k="recent">🕘 Classificados recentemente</button>${sug ? `<button class="btn" data-act="acceptall">Aceitar as ${sug} sugestões</button>` : ''}</span>
     </div>
     ${shown.map(g => {
       const last = g.txs[0], first = g.txs[g.txs.length - 1];
@@ -4506,10 +4565,11 @@ function vPend(){
           <div class="g-act">
             ${g.suggestedId ? `<button class="chip" data-act="accept" data-key="${esc(g.key)}" data-cat="${esc(g.suggestedId)}" title="Sugestão pelo seu histórico: ${esc(catName(g.suggestedId))}">✓ ${esc(shortCat(g.suggestedId))}</button>` : ''}
             ${g.txs.length === 1 ? altCats(g.key, g.suggestedId).map(id => `<button class="chip alt" data-act="accept" data-key="${esc(g.key)}" data-cat="${esc(id)}" title="${esc(catName(id))}">${esc(shortCat(id))}</button>`).join('') : ''}
-            <select data-act="gcat" data-key="${esc(g.key)}" data-amt="${g.total}">${catOptions(null, g.total)}</select>
+            <select data-act="gcat" data-key="${esc(g.key)}" data-amt="${g.total}">${catOptions(pickVal('K|' + g.key), g.total)}</select>
             ${g.txs.length === 1 ? `<button class="btn small icon" data-act="split" data-id="${esc(g.txs[0].id)}" title="Ratear em mais de uma categoria (ex.: R$ 200 de combustível + R$ 25 de cigarro)">✂</button>` : ''}
           </div>
         </div>
+        ${pickBar('K|' + g.key, g.txs.length)}
         ${open ? `<div class="g-body"><table class="stack">${g.txs.map(t => txRow(t, 'só este…')).join('')}</table>
           <p class="muted">Classificar um lançamento sozinho aqui não ensina o app; serve para exceções.</p></div>` : ''}
       </div>`;
@@ -4984,14 +5044,17 @@ main.addEventListener('click', e => {
     save(); render(); toast(`${n} limite(s) preenchido(s) com a média, arredondada para cima.`);
   }
   else if (a === 'gopen'){ const g = b.dataset.g; UI.openG.has(g) ? UI.openG.delete(g) : UI.openG.add(g); render(); }
-  else if (a === 'accept') assignGroup(key, b.dataset.cat);
+  else if (a === 'accept') pickSet('K|' + key, b.dataset.cat);
+  else if (a === 'pkok') pickOk(b.dataset.k);
+  else if (a === 'pkno'){ delete UI.pick[b.dataset.k]; const y = scrollY; render(); scrollTo(0, y); }
+  else if (a === 'rdays'){ UI.rDays = +b.dataset.v; render(); }
   else if (a === 'quickon'){ UI.quick = true; UI.qSkip ||= new Set(); UI.qUndo = null; render(); scrollTo(0, 0); }
   else if (a === 'quickoff'){ UI.quick = false; render(); }
-  else if (a === 'qpick'){ UI.qSkip ||= new Set(); quickAssign(b.dataset.qk, b.dataset.cat); scrollTo(0, 0); }
+  else if (a === 'qpick') pickSet(b.dataset.qk, b.dataset.cat);
   else if (a === 'qskip'){ UI.qSkip.add(b.dataset.qk); render(); }
   else if (a === 'qreset'){ UI.qSkip.clear(); render(); }
   else if (a === 'qundo') quickUndo();
-  else if (a === 'txaccept'){ setTxCat(id, b.dataset.cat, true); render(); }
+  else if (a === 'txaccept') pickSet('T|' + id, b.dataset.cat, true);
   else if (a === 'acceptall') acceptAllSuggestions();
   else if (a === 'schdel'){ S.scheduled = S.scheduled.filter(s => s.id !== id); save(); render(); }
   else if (a === 'dupmerge'){ const k = mergeDup(b.dataset.a, b.dataset.b); if (k){ reapplyPending(); save(); render(); toast(`Juntado: ficou um só lançamento de ${money(k.amount)} em ${fmtDate(k.date)} (${accName(k.accountId)}).`); } }
@@ -5097,7 +5160,7 @@ main.addEventListener('click', e => {
 main.addEventListener('change', e => {
   const el = e.target, a = el.dataset.act; if (!a) return;
   let v = el.value;
-  if (v === '__new' && ['gcat','tcat','txcat','rulecat','catmerge','bulkcat'].includes(a)){
+  if (v === '__new' && ['gcat','tcat','txcat','rulecat','catmerge','bulkcat','rcat'].includes(a)){
     v = newCategory(+el.dataset.amt || -1);
     if (!v){ el.value = ''; return; }
   }
@@ -5125,8 +5188,9 @@ main.addEventListener('change', e => {
     repRerender();
   }
   else if (a === 'pmonth'){ UI.pm = v; render(); scrollTo(0, 0); }
-  else if (a === 'gcat' && v) assignGroup(el.dataset.key, v);
-  else if (a === 'tcat' && v){ setTxCat(el.dataset.id, v, false); render(); }
+  else if (a === 'gcat' && v) pickSet('K|' + el.dataset.key, v);
+  else if (a === 'tcat' && v) pickSet('T|' + el.dataset.id, v, false);
+  else if (a === 'rcat' && v) recentFix(+el.dataset.i, v);
   else if (a === 'txcat'){ setTxCat(el.dataset.id, v, true); if (el.value === '__new') renderTxList(); }
   else if (a === 'f'){ UI.f[el.dataset.f] = v; renderTxList(); }
   else if (a === 'catname'){ const c = cat(el.dataset.id); if (c && v.trim()){ const old = c.name; c.name = v.trim(); if (!c.group && S.prefs.budgets[old] != null){ S.prefs.budgets[c.name] ??= S.prefs.budgets[old]; delete S.prefs.budgets[old]; } save(); } }
