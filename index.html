@@ -4303,6 +4303,59 @@ function exportReport(){
   download(`minhas-contas-${[f.ar ? AREAS[f.ar] : '', f.terms.join(' '), f.from + '_a_' + f.to].filter(Boolean).join(' ').replace(/[\/:*?"<>|]+/g, '-')}.csv`, repExportCsv(f), 'text/csv');
   toast(`Planilha com ${n} lançamento(s) baixada.`);
 }
+// --- planilha + comprovantes num .zip (para levar os anexos ao Ganadero) ---
+// Conteúdo: minhas-contas.csv (o mesmo formato v1), comprovantes.csv (id;arquivo;tipo; uma linha por lançamento × arquivo;
+// lançamento dividido: o arquivo vale para todas as partes) e comprovantes/<código do anexo>.<ext>. Só foto e PDF; áudio fica de fora.
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++){ let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC_T[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+// zip sem compressão (fotos e PDFs já vêm comprimidos); nomes em UTF-8
+function makeZip(files){
+  const enc = new TextEncoder(), d = new Date(), chunks = [], cen = []; let off = 0;
+  const dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xFFFF, dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF;
+  for (const f of files){
+    const name = enc.encode(f.name), data = f.data, crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, dt, true); h.setUint16(12, dd, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+    chunks.push(new Uint8Array(h.buffer), name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, dt, true); c.setUint16(14, dd, true);
+    c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+    cen.push(new Uint8Array(c.buffer), name);
+    off += 30 + name.length + data.length;
+  }
+  const cenLen = cen.reduce((a, x) => a + x.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cenLen, true); e.setUint32(16, off, true);
+  return new Blob([...chunks, ...cen, new Uint8Array(e.buffer)], { type: 'application/zip' });
+}
+const ATT_EXT = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/gif': 'gif' };
+const attOf = t => ((S.transactions.find(x => x.id === t.id) || t).att || []).filter(a => a.kind !== 'audio');
+const repZipCount = f => { const seen = new Set(); for (const r of repExportRows(f)) for (const a of attOf(r.t)) seen.add(a.id); return seen.size; };
+let zipBusy = false;
+async function exportReportZip(){
+  if (zipBusy) return; const f = repState(), rows = repExportRows(f);
+  if (!rows.length) return toast('Nada para exportar com esses filtros (só lançamentos efetivados entram na planilha).');
+  zipBusy = true; toast('Juntando os comprovantes…');
+  try {
+    const enc = new TextEncoder(), files = [{ name: 'minhas-contas.csv', data: enc.encode(repExportCsv(f)) }], idx = ['id;arquivo;tipo'], got = new Map(), miss = new Set();
+    for (const r of rows){
+      const rid = r.t.part ? r.t.id + ':' + r.t.pi : r.t.id;
+      for (const a of attOf(r.t)){
+        if (!got.has(a.id) && !miss.has(a.id)){
+          let blob = null; try { blob = await attGet(a); } catch (e) {}
+          if (!blob){ miss.add(a.id); continue; }
+          const ext = ATT_EXT[a.mime || blob.type] || (a.kind === 'pdf' ? 'pdf' : 'jpg'), name = `comprovantes/${a.id}.${ext}`;
+          files.push({ name, data: new Uint8Array(await blob.arrayBuffer()) }); got.set(a.id, name);
+        }
+        if (got.has(a.id)) idx.push(`"${rid}";"${got.get(a.id)}";${a.kind === 'pdf' ? 'pdf' : 'foto'}`);
+      }
+    }
+    files.splice(1, 0, { name: 'comprovantes.csv', data: enc.encode('\ufeff' + idx.join('\r\n')) });
+    download(`minhas-contas-${[f.ar ? AREAS[f.ar] : '', f.terms.join(' '), f.from + '_a_' + f.to].filter(Boolean).join(' ').replace(/[\/:*?"<>|]+/g, '-')}.zip`, makeZip(files), 'application/zip');
+    toast(`Baixado: ${rows.length} lançamento(s) e ${got.size} comprovante(s).` + (miss.size ? ` ${miss.size} comprovante(s) não estão neste aparelho nem na nuvem e ficaram de fora: exporte pelo aparelho onde foram anexados.` : ''));
+  } catch (e) { toast('Não consegui montar o arquivo: ' + e.message); }
+  finally { zipBusy = false; }
+}
 function printReport(){
   const src = document.querySelector('#main .paper'); if (!src) return;
   let pa = document.getElementById('printarea');
@@ -4322,7 +4375,7 @@ function vReport(){
   if (!UI.rep.oy || !yrs.includes(String(UI.rep.oy))) UI.rep.oy = String(planYear());
   const ctl = `<div class="drill-head no-print">${UI.drill === 'rel' ? '<button class="btn" data-act="drillback">‹ Voltar</button>' : ''}
       <div class="drill-t"><h2>Relatórios</h2><div class="muted">toque numa linha para ver os lançamentos e num lançamento para editar</div></div>
-      <span class="row rep-btns">${f.v === 'pat' ? '' : `<button class="btn" data-act="repcsv" title="Planilha do que está filtrado (lançamentos efetivados), para Excel ou para importar no Ganadero">⬇ Exportar planilha (.csv)</button>`}<button class="btn primary" data-act="repprint">🖨 Imprimir / Salvar PDF</button></span></div>
+      <span class="row rep-btns">${f.v === 'pat' || f.v === 'orc' ? '' : (n => n ? `<button class="btn" data-act="repzip" title="A mesma planilha e os comprovantes (fotos e PDFs) dos lançamentos, num arquivo só">⬇ Planilha + ${n} comprovante(s) (.zip)</button>` : '')(repZipCount(f))}${f.v === 'pat' ? '' : `<button class="btn" data-act="repcsv" title="Planilha do que está filtrado (lançamentos efetivados), para Excel ou para importar no Ganadero">⬇ Exportar planilha (.csv)</button>`}<button class="btn primary" data-act="repprint">🖨 Imprimir / Salvar PDF</button></span></div>
     ${repControls(f)}
     ${f.v === 'orc' ? `<div class="row rep-ctl no-print"><select data-act="roy">${yrs.map(y => `<option value="${y}"${y === String(UI.rep.oy) ? ' selected' : ''}>${y}</option>`).join('')}</select></div>` : ''}`;
   const body = f.v === 'lanc' ? repLanc(f) : f.v === 'forn' ? repFornV(f) : f.v === 'orc' ? repBudget(String(UI.rep.oy)) : f.v === 'pat' ? repPat(f) : repResumo(f);
@@ -4999,6 +5052,7 @@ main.addEventListener('click', e => {
     repSave(); UI.drillY = scrollY; UI.drill = 'rel'; history.pushState({ drill: 'rel' }, ''); render(); scrollTo(0, 0); }
   else if (a === 'repprint') printReport();
   else if (a === 'repcsv') exportReport();
+  else if (a === 'repzip') exportReportZip();
   else if (a === 'repv' || a === 'repsit' || a === 'rgrp' || a === 'repmore' || a === 'repar' || a === 'repclear' || a === 'fodel' || a === 'foex' || a === 'founex'){
     const f = repState(), k = b.dataset.k;
     if (a === 'repv') f.v = k;
